@@ -1,93 +1,189 @@
-![octoshrimpy/QUIK](.github/octoshrimpy_quik.jpg)
+# ComfySMS
 
-# QUIK
+ComfySMS is a private Android SMS and MMS messaging app with a Material 3 redesign, per-chat customization, gentle
+motion and security hardening. It is a fork of [QUIK](https://github.com/octoshrimpy/quik), itself a continuation of
+[QKSMS](https://github.com/moezbhatti/qksms), and is licensed under GPL-3.0.
 
-[![Manual Release](https://github.com/octoshrimpy/quik/actions/workflows/manual-release.yml/badge.svg)](https://github.com/octoshrimpy/quik/actions/workflows/manual-release.yml)
-<a href="https://hosted.weblate.org/engage/quik/"><img src="https://hosted.weblate.org/widget/quik/svg-badge.svg" alt="Translation status" /></a>
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/octoshrimpy/quik)
+## Attribution and licence
 
-QUIK is an open source replacement to the [stock messaging app](https://github.com/android/platform_packages_apps_mms) on Android. It is a continuation of [QKSMS](https://github.com/moezbhatti/qksms). 
+- ComfySMS is forked from QUIK 4.3.7 (upstream `master`, commit `7f8b3371`). QUIK is developed by Marcos Jones
+  ([@octoshrimpy](https://github.com/octoshrimpy)). QKSMS was created and maintained by Moez Bhatti
+  ([@moezbhatti](https://github.com/moezbhatti)); QUIK would not exist without it.
+- The `android-smsmms` module is based on [android-smsmms](https://github.com/klinker41/android-smsmms) by Jake and
+  Luke Klinker.
+- The licence is GPL-3.0 (see [LICENSE](LICENSE)). Existing copyright headers are kept. New files carry a
+  "ComfySMS contributors" header with the same GPL wording. The About screen credits QUIK and QKSMS.
+- The application ID is `app.comfysms` (debug builds: `app.comfysms.debug`), so it installs next to QUIK. The Kotlin
+  packages and the Gradle namespace stay `dev.octoshrimpy.quik`.
 
 ## Features
 
-- Scheduled messages
-- Message backup
-- Speech-to-text and text-to-speech integrated within the app
-- Message blocking and archiving
-- Voice messages
-- Attachments of any type of file
-- Message sorting
-- Message pinning
-- Delayed sending
-- Quick reply from notifications
-- Swipe actions
-- Emoji reaction handling
-- and much, much more
+ComfySMS-specific customization (Settings, and each conversation's Details screen):
 
-## Download
+- **Theme source:** a custom accent (QUIK palette or HSV picker), or **Dynamic** (wallpaper colours). Dynamic needs
+  Android 12 (API 31) or later and is offered in the global picker only.
+- **Pure black night mode (AMOLED):** black surfaces when night mode is active.
+- **Per-conversation colours:** each conversation can have its own accent colour.
+- **Bubble styles:** Rounded, Modern, Square or Pill, with custom or automatic incoming and outgoing colours. The text
+  colour is chosen for contrast.
+- **Chat background:** none, a solid colour, a gradient that fades from the theme colour, or an image. Images up to
+  20 MB are imported, re-encoded as JPEG (longest side 2048 px) and stored in the app's private files folder.
+- **Fonts and text size:** Lato (default), system sans, serif, monospace or condensed, plus QUIK's text sizes.
+- **Timestamps:** grouped, always shown, or shown on tap.
+- **Avatars:** shown or hidden in chats and in the conversation list; circle or rounded-square shape.
+- **Enter key:** newline (default) or send.
+- **Notification LED colour:** off, white (default), or one of seven colours, globally or per conversation. On Android 8
+  (API 26) and later the colour applies to notification channels created after the change; use the system channel
+  settings to change an existing one.
+- **Animations:** an in-app switch. Motion is also off when the system animator duration scale is 0.
+- **Conversation list:** Material 3 layout with a swipe reveal. Swipe actions are QUIK's set: archive, delete, block,
+  call, read/unread, speak, or none.
 
-Grab QUIK from the official [github releases page](https://github.com/octoshrimpy/quik/releases), or keep up with updates with the following:
+Inherited from QUIK and QKSMS: SMS and MMS messaging, scheduled messages, blocking and archiving, backup and restore,
+quick reply from notifications, attachments, and text-to-speech.
 
+## Privacy and security
 
-<a href="https://f-droid.org/repository/browse/?fdid=dev.octoshrimpy.quik.fdroid"><img src="https://f-droid.org/badge/get-it-on.png" alt="Get it on F-Droid" height="100"></a>
-<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/{%22id%22:%22dev.octoshrimpy.quik%22,%22url%22:%22https://github.com/octoshrimpy/quik%22,%22author%22:%22octoshrimpy%22,%22name%22:%22QUIK%22,%22additionalSettings%22:%22{\%22apkFilterRegEx\%22:\%22release\%22,\%22invertAPKFilter\%22:false,\%22about\%22:\%22QUIK%20is%20an%20open%20source%20replacement%20for%20the%20stock%20messaging%20app%20on%20Android.%20It%20is%20a%20continuation%20of%20QKSMS.\%22}%22}"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/b1c8ac6f2ab08497189721a788a5763e28ff64cd/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="100"></a>
-<a href="https://github.com/octoshrimpy/quik/releases">
-<img src="https://user-images.githubusercontent.com/69304392/148696068-0cfea65d-b18f-4685-82b5-329a330b1c0d.png"
-alt="Download from GitHub releases" height="100" /></a>
-<!--
-</a><a href="https://play.google.com/store/apps/details?id=dev.octoshrimpy.quik"><img src="https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png" alt="Download on Google Play" height="100">
--->
+- **No `INTERNET` permission.** The merged release manifest does not declare it, cleartext traffic is disabled
+  (`network_security_config`), and ComfySMS adds no network library, analytics or crash reporting.
+- **`ACCESS_NETWORK_STATE` is declared** (read-only network state).
+- **Default font:** Lato is requested through the Google Play services downloadable-fonts provider, which runs outside
+  the app. Choose a system font to avoid it.
+- **Backups:** `allowBackup="false"`, and the cloud and device-transfer rules exclude all domains. The in-app backup
+  file is **not encrypted**, and the backup screen warns about it.
+- **Logging:** release builds plant no log tree. Debug builds can write logs to the app's private `filesDir/logs`, enabled
+  by a long press on the About row. R8 strips `Log` and `Timber` `v`, `d` and `i` calls in release.
+- **Exported components:** the launcher activity, the share entry `ComposeShareAlias`, and the receivers and widgets the
+  system needs. `ComposeActivity` is not exported. The share entry ignores internal extras from other apps, caps shared
+  text, and accepts only content URIs that pass `UriSafety`, which rejects `file:` URIs and the system telephony
+  providers (`mms`, `sms`, `mms-sms`, `telephony`, `icc`).
+- **Message parts:** `MmsPartProvider` is read-only and parses part URIs strictly (`MmsPartUriParser`).
+- **PendingIntents:** immutable, except two allowlisted mutable ones (direct reply and the widget list template).
+- **Dependencies:** `presentation/gradle.lockfile` pins the release runtime classpath, and an OSV scan gates shipping.
+- **Static checks:** `tools/security/` verifies these properties against the source and the merged manifest (see
+  [Tests and checks](#tests-and-checks)).
 
-## Matrix Chat
-You can chat with the community over at [#quik-sms:matrix.org](https://matrix.to/#/#quik-sms:matrix.org)
+## Requirements
 
-## Reporting bugs
+- JDK 17. Set `JAVA_HOME` to it; the examples use `/usr/lib/jvm/java-17-openjdk`.
+- Android SDK with platform `android-36.1`, build-tools `36.1.0` and platform-tools.
+- The Gradle wrapper is included (`./gradlew`, Gradle 9.6.1). Android Gradle Plugin 9.5.3 and Kotlin 2.2.21 are pinned in
+  the build files.
+- Minimum Android 6.0 (`minSdk 23`); `targetSdk 36`.
 
-A great bug report contains a description of the problem and steps to reproduce the problem. We need to know what we're looking for and where to look for it.
+## Build
 
-When reporting a bug, please make sure to provide the following information:
-- Steps to reproduce the issue
-- QUIK version
-- Device / OS information
+Set the environment (the SDK path is an example; use yours):
 
-## Contributing
-Contributions are very welcome! Please see the [contributing guidelines](/CONTRIBUTING.md) for details.
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+export ANDROID_HOME=$HOME/Android/Sdk
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36.1" "build-tools;36.1.0" "platform-tools"
+```
 
-## Translations
-If you'd like to add translations to QUIK, please join the project on [Weblate](https://hosted.weblate.org/engage/quik/)! Translations that are committed directly to source files will not be accepted. For more information see the [translation guidelines](/CONTRIBUTING.md#translate).
+Debug APK (no keystore needed):
 
-<a href="https://hosted.weblate.org/engage/quik/">
-<img src="https://hosted.weblate.org/widget/quik/multi-auto.svg" alt="Translation status" />
-</a>
+```bash
+./gradlew --offline assembleDebug
+```
 
-## Thank you
+Output: `presentation/build/outputs/apk/debug/ComfySMS-v4.3.7-comfy.1-debug.apk`
 
-A special thank you to Jake ([@klinker41](https://github.com/klinker41)) and Luke Klinker ([@klinker24](https://github.com/klinker24)) for their work on [android-smsmms](https://github.com/klinker41/android-smsmms), which has been an unspeakably large help in implementing MMS into QUIK.
+Release APK:
 
-A giant thank you to Moez [moezbhatti](https://github.com/moezbhatti) for creating and maintaining QKSMS, of which QUIK would not exist without.
+```bash
+./gradlew --offline :presentation:assembleRelease
+```
 
-## Contact
+Without a keystore the output is unsigned:
+`presentation/build/outputs/apk/release/ComfySMS-v4.3.7-comfy.1-release-unsigned.apk`.
 
-QUIK is developed and maintained by [Marcos Jones](https://github.com/octoshrimpy).
+### Release signing with your own keystore
 
----
+ComfySMS ships no signing key. To sign the release build:
 
-## Star History
+1. Put your keystore at `presentation/my-release-key.keystore`. The signing config uses the key alias `quik_release`.
+2. Create `.gradle/.gradlerc` in the repository root:
 
-<a href="https://star-history.dera.page/#quik-sms/quik&type=Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=quik-sms/quik&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=quik-sms/quik&type=Date" />
-    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=quik-sms/quik&type=Date" />
-  </picture>
-</a>
+   ```
+   storePassword=<your store password>
+   keyPassword=<your key password>
+   ```
 
----
+3. Run `./gradlew --offline :presentation:assembleRelease`. Output:
+   `presentation/build/outputs/apk/release/ComfySMS-v4.3.7-comfy.1-release.apk` (signed with your key).
 
-<!-- <a href="https://liberapay.com/octoshrimpy/donate"><img alt="Donate using Liberapay" src="https://img.shields.io/badge/Liberapay-F6C915?style=for-the-badge&logo=liberapay&logoColor=black"></a> -->
-<a style="background-color: #5e40c2;" href="https://ko-fi.com/octoshrimpy/donate"><img alt="Donate using Ko-Fi" src="https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
-<a href="https://patreon.com/octoshrimpy"><img alt="Donate using Patreon" src="https://img.shields.io/badge/Patreon-F96854?style=for-the-badge&logo=patreon&logoColor=white"></a>
+Keep the keystore and `.gradle/.gradlerc` out of version control; both paths are gitignored. With `CI=true` the build
+reads `keystore_password`, `key_alias` and `key_password` from the environment instead of `.gradlerc`; this path is not
+exercised by the walk-through below.
 
-## License
+## Tests and checks
 
-QUIK is released under the **The GNU General Public License v3.0 (GPLv3)**, which can be found in the [LICENSE](LICENSE) file in the root of this project.
+Unit tests (plain JVM JUnit 4, no Robolectric or Mockito):
+
+```bash
+./gradlew --offline testDebugUnitTest
+```
+
+Full offline check, as run after each merge:
+
+```bash
+./gradlew --offline --no-daemon --console=plain testDebugUnitTest :presentation:processReleaseMainManifest \
+  && python3 -I -m unittest discover -s tools/security/tests -t tools/security \
+  && python3 -I tools/security/run_checks.py --skip S-DEPS
+```
+
+Lint (advisory): `./gradlew --offline :presentation:lintDebug`
+
+### Static security checks: `tools/security/run_checks.py`
+
+Reads the merged manifest (produced by `:presentation:processReleaseMainManifest`) and the sources.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--only IDS` | all checks | Comma-separated check IDs to run |
+| `--skip IDS` | none | Comma-separated check IDs to skip |
+| `--exclude-path GLOB` | none | Repo-relative glob to exclude (S-PI, S-LOG, S-MOTION, S-RECV); repeatable |
+| `--app-id ID` | from the build | `applicationId` override for the `{appId}` placeholder |
+| `--root DIR` | repository root | Repository to check |
+
+Check IDs: S-PERM, S-EXPORT, S-PI, S-LOG, S-BACKUP, S-NET, S-MOTION, S-THEME, S-FGS, S-BACK, S-RECV, S-TOOL, S-ATTRIB,
+S-DEPS. Exit 0: all selected checks pass. Exit 1: a check failed. Exit 2: an input is missing.
+
+`python3 -I tools/security/run_checks.py --only S-DEPS` checks offline that `security/osv-release.json` matches the
+lockfile.
+
+### OSV scan: `tools/security/osv_scan.py` (host step, needs network)
+
+```bash
+python3 -I tools/security/osv_scan.py --lockfile presentation/gradle.lockfile --out security/osv-release.json
+```
+
+Needs `osv-scanner` on `PATH`. Only package names and versions are sent to OSV. Defaults: `--lockfile`
+`presentation/gradle.lockfile`, `--out` `security/osv-release.json`, `--root` the repository root. Run it again after any
+change to the lockfile, then run the `S-DEPS` check above.
+
+### Emulator checks (optional, need a device or emulator)
+
+`python3 -I tools/qa/check_insets.py --serial <serial>` fails if an interactive element sits under a system bar or the
+keyboard. Its unit tests: `python3 -I -m unittest discover -s tools/qa -p 'test_*.py'`.
+
+## Known limitations
+
+- **MMS is not verified on a real device.** The emulator cannot send or receive MMS, so a manual send and receive check on
+  a real device is required before shipping.
+- **Emulator and release smoke** of the final merged build is a separate QA step; this README does not cover it.
+- The old instrumented tests (`androidTest`) are not run by the commands above.
+- **Shortcuts:** dynamic and pinned shortcuts to conversations must still open the thread; this is not yet checked on a device.
+- **Share targets:** legacy direct-share targets (Android 10 and earlier) open the normal share sheet instead of the
+  conversation.
+- **LED colour** on Android 8 and later applies only to newly created channels.
+- **Dynamic colour** is global only; a single conversation cannot follow it.
+- **New strings are English only;** there are no translations yet.
+- **Not included:** custom notification sounds and vibration patterns (QUIK's per-conversation sound and vibration
+  toggles remain).
+- **Conversation info** and some secondary screens inherit the Material 3 theme but have no full restyle.
+- **No encryption at rest:** the Realm database and the JSON backup are not encrypted; the app relies on sandboxing.
+- **Dependencies:** Realm Java 10.19.0, Conductor 2.1.5, ExoPlayer r2.9.0 and RxJava 2 are end-of-life or deprecated.
+  JitPack (`com.github.*`) artifacts are not covered by the OSV scan. Accepted risks are in
+  [security/ACCEPTED_RISKS.md](security/ACCEPTED_RISKS.md).
