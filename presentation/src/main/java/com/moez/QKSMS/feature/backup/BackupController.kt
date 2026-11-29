@@ -33,7 +33,9 @@ import androidx.core.view.isVisible
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.util.QkActivityResultContracts
+import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.util.extensions.getLabel
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
 import dev.octoshrimpy.quik.common.util.extensions.setNegativeButton
@@ -44,6 +46,7 @@ import dev.octoshrimpy.quik.common.widget.PreferenceView
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.repository.BackupRepository
 import dev.octoshrimpy.quik.databinding.BackupControllerBinding
+import dev.octoshrimpy.quik.feature.settings.SettingsPolicy
 import io.reactivex.Observable
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
@@ -52,6 +55,7 @@ import javax.inject.Inject
 class BackupController : QkController<BackupControllerBinding, BackupView, BackupState, BackupPresenter>(), BackupView {
 
     @Inject override lateinit var presenter: BackupPresenter
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     private val selectFolderCancelSubject: Subject<Unit> = PublishSubject.create()
     private val selectFolderConfirmSubject: Subject<Unit> = PublishSubject.create()
@@ -138,6 +142,9 @@ class BackupController : QkController<BackupControllerBinding, BackupView, Backu
     override fun onViewCreated() {
         super.onViewCreated()
 
+        binding.linearLayout.animateLayoutChanges = motionPolicy.enabled()
+        binding.progress.animateLayoutChanges = motionPolicy.enabled()
+
         themedActivity?.colors?.theme()?.let { theme ->
             binding.progressBar.indeterminateTintList = ColorStateList.valueOf(theme.theme)
             binding.progressBar.progressTintList = ColorStateList.valueOf(theme.theme)
@@ -154,6 +161,8 @@ class BackupController : QkController<BackupControllerBinding, BackupView, Backu
     }
 
     override fun render(state: BackupState) {
+        binding.location.summary = SettingsPolicy.backupLocationSummary(state.locationName, activity!!.getString(R.string.backup_location_summary))
+
         when {
             state.backupProgress.running -> {
                 binding.progressIcon.setImageResource(R.drawable.ic_file_upload_black_24dp)

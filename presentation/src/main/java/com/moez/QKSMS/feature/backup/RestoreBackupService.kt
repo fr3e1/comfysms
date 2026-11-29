@@ -25,10 +25,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.IBinder
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dagger.android.AndroidInjection
+import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.util.extensions.getLabel
 import dev.octoshrimpy.quik.manager.NotificationManager
 import dev.octoshrimpy.quik.repository.BackupRepository
@@ -43,6 +45,7 @@ class RestoreBackupService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = -1
+        private const val NOTIFICATION_ID_TIMEOUT = -2
 
         private const val ACTION_START = "ACTION_START"
         private const val ACTION_STOP = "ACTION_STOP"
@@ -109,6 +112,24 @@ class RestoreBackupService : Service() {
             .map(backupRepo::performRestore)
             .subscribeOn(Schedulers.io())
             .subscribe({}, Timber::w)
+    }
+
+    /** Android 15 caps dataSync foreground services; stop cleanly and tell the user they can retry. */
+    @SuppressLint("MissingPermission") // guarded by areNotificationsEnabled()
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Timber.w("Restore service timed out (type $fgsType)")
+        backupRepo.stopRestore()
+        stop()
+        val retry = notificationManager.getNotificationForBackup()
+            .setContentTitle(getString(R.string.comfy_backup_restore_timeout_title))
+            .setContentText(getString(R.string.comfy_backup_restore_timeout_text))
+            .setProgress(0, 0, false)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID_TIMEOUT, retry.build())
+        }
     }
 
     private fun stop() {
