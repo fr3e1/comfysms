@@ -30,8 +30,10 @@ interface NotificationPrefsView : QkView<NotificationPrefsState> {
     val previewModeSelectedIntent: Subject<Int>
     val ringtoneSelectedIntent: Observable<String>
     val actionsSelectedIntent: Subject<Int>
+    val ledSelectedIntent: Subject<Int>
 
     fun showPreviewModeDialog()
     fun showRingtonePicker(default: Uri?)
     fun showActionDialog(selected: Int)
+    fun showLedDialog(selectedIndex: Int)
 }
