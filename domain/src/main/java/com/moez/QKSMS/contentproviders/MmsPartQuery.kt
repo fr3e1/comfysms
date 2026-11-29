@@ -18,6 +18,8 @@
  */
 package com.moez.QKSMS.contentproviders
 
+import dev.octoshrimpy.quik.util.FileNames
+
 /**
  * What [MmsPartProvider.query] is willing to answer. Callers choose only among these columns; their selection,
  * selectionArgs and sortOrder never reach the system mms provider, which we may read as the default SMS app.
@@ -36,4 +38,7 @@ object MmsPartQuery {
         if (projection.any { it !in ALLOWED_COLUMNS }) return null
         return projection.toList()
     }
+
+    /** The `_display_name` we hand out: the remote sender controls the part name, so reduce it to one safe segment. */
+    fun displayName(nameSegment: String): String = FileNames.sanitize(nameSegment)
 }
