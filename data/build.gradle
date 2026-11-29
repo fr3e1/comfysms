@@ -21,16 +21,19 @@ apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 
 android {
-    compileSdk 34
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
 
     compileOptions {
-        sourceCompatibility 1.8
-        targetCompatibility 1.8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     defaultConfig {
         minSdk 23
-        targetSdkVersion 33
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -69,7 +72,7 @@ dependencies {
     })
     androidTestImplementation "org.mockito:mockito-android:$mockito_version"
     testImplementation "androidx.test:runner:$androidx_testrunner_version"
-    testImplementation "junit:junit:$junit_version"
+    testImplementation "junit:junit:4.13.2"
     testImplementation "org.mockito:mockito-core:$mockito_version"
 
     // coroutines
