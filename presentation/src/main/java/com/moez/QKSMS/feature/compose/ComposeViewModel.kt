@@ -479,7 +479,7 @@ class ComposeViewModel @Inject constructor(
                         Timber.e(e, "Error writing to messages text cache file")
                     }
                 else
-                    Timber.d("Created and shared messages text file: $filename")
+                    Timber.d("Created and shared messages text file")
             }
             .autoDisposable(view.scope())
             .subscribe { view.clearSelection() }

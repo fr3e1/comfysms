@@ -23,7 +23,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.Intent.FLAG_ACTIVITY_NEW_TASK
 import dagger.android.AndroidInjection
-import dev.octoshrimpy.quik.util.nonDebugPackageName
 
 class StartActivityFromWidgetReceiver : BroadcastReceiver() {
     // why does this shim class exist rather than the widget launching activities more directly?
@@ -37,6 +36,11 @@ class StartActivityFromWidgetReceiver : BroadcastReceiver() {
     companion object {
         const val COMPOSE_ACTIVITY = ".feature.compose.ComposeActivity"
         const val MAIN_ACTIVITY = ".feature.main.MainActivity"
+
+        // the compiled code package (the Gradle namespace), which differs from the applicationId
+        const val CODE_PACKAGE = "dev.octoshrimpy.quik"
+
+        fun activityClassName(activityToStart: String) = CODE_PACKAGE + activityToStart
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -52,7 +56,8 @@ class StartActivityFromWidgetReceiver : BroadcastReceiver() {
         }
 
         context.startActivity(
-            Intent(context, Class.forName(nonDebugPackageName(context.packageName) + activityToStartName))
+            Intent()
+                .setClassName(context, activityClassName(activityToStartName))
                 .setFlags(FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("threadId", intent.getLongExtra("threadId", 0L))
         )

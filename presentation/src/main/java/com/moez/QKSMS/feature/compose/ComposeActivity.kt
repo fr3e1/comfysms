@@ -34,14 +34,17 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.InputType
 import android.text.format.DateFormat
 import android.view.ContextMenu
 import android.view.DragEvent.ACTION_DRAG_ENDED
 import android.view.DragEvent.ACTION_DRAG_EXITED
 import android.view.DragEvent.ACTION_DROP
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -55,6 +58,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProviders
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.flexbox.FlexboxLayoutManager
 import com.google.android.material.snackbar.Snackbar
 import com.jakewharton.rxbinding2.view.clicks
@@ -67,6 +71,9 @@ import dagger.android.AndroidInjection
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.morphIn
 import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.extensions.autoScrollToStart
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
@@ -80,9 +87,11 @@ import dev.octoshrimpy.quik.common.util.extensions.showKeyboard
 import dev.octoshrimpy.quik.common.widget.MicInputCloudView
 import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.feature.compose.editing.ChipsAdapter
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.contacts.ContactsActivity
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.Recipient
+import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
@@ -104,6 +113,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     @Inject lateinit var chipsAdapter: ChipsAdapter
     @Inject lateinit var dateFormatter: DateFormatter
     @Inject lateinit var messageAdapter: MessagesAdapter
+    @Inject lateinit var motionPolicy: MotionPolicy
+    @Inject lateinit var chatBackgroundRenderer: ChatBackgroundRenderer
     @Inject lateinit var externalNavigator : ExternalNavigator
     @Inject lateinit var viewModelFactory: ViewModelProvider.Factory
 
@@ -217,6 +228,49 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         return SpeechRecognizer.isRecognitionAvailable(this)
     }
 
+    /** With ENTER_SEND the IME shows a send action and the field is no longer multi-line. */
+    private fun applyEnterBehavior(enterBehavior: Int) {
+        val sendMode = enterBehavior == Preferences.ENTER_SEND
+        binding.message.imeOptions =
+            if (sendMode) EditorInfo.IME_ACTION_SEND else EditorInfo.IME_ACTION_UNSPECIFIED
+        binding.message.setRawInputType(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE or
+                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    (if (sendMode) 0 else InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        )
+    }
+
+    /** Returns true when the key / action was handled here. SEND only follows the send button path. */
+    private fun handleEnterAction(action: EnterKeyPolicy.Action): Boolean = when (action) {
+        EnterKeyPolicy.Action.SEND -> {
+            listOf(binding.send, binding.scheduledSend)
+                .firstOrNull { it.visibility == View.VISIBLE && it.isEnabled }
+                ?.performClick()
+            true
+        }
+        EnterKeyPolicy.Action.INSERT_NEWLINE -> {
+            binding.message.text?.replace(
+                binding.message.selectionStart.coerceAtLeast(0),
+                binding.message.selectionEnd.coerceAtLeast(0),
+                "\n"
+            )
+            true
+        }
+        EnterKeyPolicy.Action.CONSUME -> true
+        EnterKeyPolicy.Action.PASS -> false
+    }
+
+    /** Shows [view] with a morph-in when it was not visible before; hides it (invisible) otherwise. */
+    private fun setMorphVisible(view: View, visible: Boolean, hiddenVisibility: Int = View.INVISIBLE) {
+        if (!visible) {
+            view.visibility = hiddenVisibility
+            return
+        }
+        val wasVisible = view.visibility == View.VISIBLE
+        view.visibility = View.VISIBLE
+        if (!wasVisible) view.morphIn(motionPolicy)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         AndroidInjection.inject(this)
         super.onCreate(savedInstanceState)
@@ -240,6 +294,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
             binding.messageList.setHasFixedSize(true)
             binding.messageList.adapter = messageAdapter
+            (binding.messageList.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
 
             binding.messageAttachments.adapter = composeAttachmentAdapter
 
@@ -282,6 +337,34 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 }
                 .autoDisposable(scope())
                 .subscribe()
+
+            // chat background behind the message list: re-applied when the theme or a background pref changes
+            Observable
+                .combineLatest(
+                    theme,
+                    Observable.merge(
+                        prefs.chatBackground.asObservable().map { Unit },
+                        prefs.chatBackgroundColor.asObservable().map { Unit },
+                        prefs.chatBackgroundImageVersion.asObservable().map { Unit }
+                    )
+                ) { colors, _ -> colors }
+                .autoDisposable(scope())
+                .subscribe { chatBackgroundRenderer.apply(binding.chatBackground, it) }
+
+            // enter key behaviour
+            prefs.enterBehavior.asObservable()
+                .autoDisposable(scope())
+                .subscribe(::applyEnterBehavior)
+            binding.message.setOnKeyListener { _, keyCode, event ->
+                handleEnterAction(
+                    EnterKeyPolicy.onKey(
+                        prefs.enterBehavior.get(), keyCode, event.action == KeyEvent.ACTION_DOWN, event.isShiftPressed
+                    )
+                )
+            }
+            binding.message.setOnEditorActionListener { _, actionId, _ ->
+                handleEnterAction(EnterKeyPolicy.onEditorAction(prefs.enterBehavior.get(), actionId))
+            }
 
             // context menu registration for message parts
             messagePartContextMenuRegistrar
@@ -509,7 +592,15 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding.messageAttachments.setVisible(state.attachments.isNotEmpty())
         composeAttachmentAdapter.data = state.attachments
 
-        binding.attach.animate().rotation(if (state.attaching) 135f else 0f).start()
+        binding.attach.animate().cancel()
+        val attachRotation = if (state.attaching) 135f else 0f
+        if (motionPolicy.enabled())
+            binding.attach.animate()
+                .rotation(attachRotation)
+                .setDuration(motionPolicy.duration(Motion.DURATION_SHORT))
+                .start()
+        else
+            binding.attach.rotation = attachRotation
         binding.attaching.isVisible = state.attaching
 
         binding.shadeBackground.apply {
@@ -539,9 +630,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding.simIndex.text = state.subscription?.simSlotIndex?.plus(1)?.toString()
 
         // show either send, audio msg record, or sendScheduled button
-        binding.send.visibility = if (state.canSend && !state.loading && state.scheduled == 0L) View.VISIBLE else View.INVISIBLE
-        binding.recordAudioMsg.visibility = if (state.canSend && !state.loading) View.INVISIBLE else View.VISIBLE
-        binding.scheduledSend.visibility = if (state.canSend && (state.scheduled != 0L) && !state.loading) View.VISIBLE else View.INVISIBLE
+        setMorphVisible(binding.send, state.canSend && !state.loading && state.scheduled == 0L)
+        setMorphVisible(binding.recordAudioMsg, !(state.canSend && !state.loading))
+        setMorphVisible(binding.scheduledSend, state.canSend && (state.scheduled != 0L) && !state.loading)
 
         // if not in editing mode, and there are no non-me participants that can be sent to,
         // hide controls that allow constructing a reply and inform user no valid recipients
