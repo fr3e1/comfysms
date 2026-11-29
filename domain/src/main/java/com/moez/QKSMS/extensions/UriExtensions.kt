@@ -19,6 +19,7 @@
 package dev.octoshrimpy.quik.extensions
 
 import android.annotation.SuppressLint
+import dev.octoshrimpy.quik.util.FileNames
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -95,7 +96,8 @@ fun Uri.getName(context: Context): String? {
         }
     } catch (e: Exception) { /* nothing */ }
 
-    return retVal
+    // the name comes from another app: keep one safe segment, drop path tricks
+    return retVal?.let { FileNames.sanitize(it) }
 }
 
 @SuppressLint("Range")
