@@ -27,6 +27,8 @@ object ExternalIntentPolicy {
         "threadId", "query", "mode", "subscriptionId", "sendAsGroup", "scheduleDateTime")
 
     const val MAX_SHARED_TEXT_CHARS = 10_000
+    const val MAX_EXTERNAL_ATTACHMENTS = 10
+    const val MAX_EXTERNAL_RECIPIENTS = 20
 
     /** An intent is external when it arrived through the exported share alias. */
     fun isExternal(componentClassName: String?): Boolean = componentClassName == SHARE_ALIAS_CLASS
