@@ -19,6 +19,8 @@
 package dev.octoshrimpy.quik.common.widget
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -27,7 +29,9 @@ import androidx.core.view.updateLayoutParams
 import dev.octoshrimpy.quik.common.util.extensions.getColorCompat
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
+import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.databinding.GroupAvatarViewBinding
+import dev.octoshrimpy.quik.feature.conversations.ListDisplay
 import dev.octoshrimpy.quik.model.Recipient
 
 class GroupAvatarView @JvmOverloads constructor(
@@ -43,6 +47,13 @@ class GroupAvatarView @JvmOverloads constructor(
             updateView()
         }
 
+    /** Sets the shape (Preferences.AVATAR_SHAPE_*) of both avatars and of the cut-out frame around the front one. */
+    fun setShape(shape: Int) {
+        layout.avatar1.setShape(shape)
+        layout.avatar2.setShape(shape)
+        updateView()
+    }
+
     override fun onFinishInflate() {
         super.onFinishInflate()
 
@@ -52,6 +63,17 @@ class GroupAvatarView @JvmOverloads constructor(
     }
 
     private fun updateView() {
+        val corner = ListDisplay.avatarCornerDp(layout.avatar1.appliedShape)
+        if (corner == null) {
+            layout.avatar1Frame.setBackgroundResource(R.drawable.circle)
+        } else {
+            layout.avatar1Frame.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                // The frame pads the avatar by 4 dp, so its corner is that much larger
+                cornerRadius = (corner + 4f) * resources.displayMetrics.density
+                setColor(Color.WHITE)
+            }
+        }
         layout.avatar1Frame.setBackgroundTint(when (recipients.size > 1) {
             true -> context.resolveThemeColor(android.R.attr.windowBackground)
             false -> context.getColorCompat(android.R.color.transparent)

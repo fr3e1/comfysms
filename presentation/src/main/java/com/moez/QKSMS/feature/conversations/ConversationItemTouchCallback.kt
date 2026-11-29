@@ -22,13 +22,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
 import androidx.core.graphics.drawable.toBitmap
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
+import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.disposables.CompositeDisposable
 import io.reactivex.rxkotlin.Observables
@@ -37,8 +37,7 @@ import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import javax.inject.Inject
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.abs
 
 class ConversationItemTouchCallback @Inject constructor(
     colors: Colors,
@@ -54,7 +53,11 @@ class ConversationItemTouchCallback @Inject constructor(
      */
     var adapter: RecyclerView.Adapter<*>? = null
 
-    private val backgroundPaint = Paint()
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cornerRadius = 12.dpToPx(context).toFloat()
+    private var accentColor = 0
+    private var restingColor: Int? = null
     private var rightAction = 0
     private var swipeRightIcon: Bitmap? = null
     private var leftAction = 0
@@ -64,7 +67,7 @@ class ConversationItemTouchCallback @Inject constructor(
 
     init {
         disposables += colors.themeObservable()
-                .doOnNext { theme -> backgroundPaint.color = theme.theme }
+                .doOnNext { theme -> accentColor = theme.theme }
                 .subscribeOn(Schedulers.io())
                 .subscribe()
 
@@ -75,8 +78,7 @@ class ConversationItemTouchCallback @Inject constructor(
                     swipeRightIcon = iconForAction(right, theme.textPrimary)
                     leftAction = left
                     swipeLeftIcon = iconForAction(left, theme.textPrimary)
-                    setDefaultSwipeDirs((if (right == Preferences.SWIPE_ACTION_NONE) 0 else ItemTouchHelper.RIGHT)
-                            or (if (left == Preferences.SWIPE_ACTION_NONE) 0 else ItemTouchHelper.LEFT))
+                    setDefaultSwipeDirs(SwipeVisuals.swipeDirs(right, left, ItemTouchHelper.RIGHT, ItemTouchHelper.LEFT))
                 }
                 .subscribeOn(Schedulers.io())
                 .subscribe()
@@ -99,35 +101,29 @@ class ConversationItemTouchCallback @Inject constructor(
         actionState: Int,
         isCurrentlyActive: Boolean
     ) {
-        if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+        if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE && dX != 0f) {
             val itemView = viewHolder.itemView
+            val progress = SwipeVisuals.progress(dX, itemView.width)
+            val resting = restingColor ?: recyclerView.context
+                .resolveThemeColor(com.google.android.material.R.attr.colorSurfaceVariant, 0x1F808080)
+                .also { restingColor = it }
 
-            if (dX > 0) {
-                c.drawRect(itemView.left.toFloat(), itemView.top.toFloat(),
-                        dX, itemView.bottom.toFloat(), backgroundPaint)
+            // M3 reveal: the surface colour fades to the accent while the swipe approaches the threshold
+            backgroundPaint.color = SwipeVisuals.blend(resting, accentColor, progress)
+            val radius = cornerRadius
+            val left = if (dX > 0) itemView.left.toFloat() else itemView.right + dX
+            val right = if (dX > 0) itemView.left + dX else itemView.right.toFloat()
+            c.drawRoundRect(left, itemView.top.toFloat(), right, itemView.bottom.toFloat(), radius, radius, backgroundPaint)
 
-                swipeRightIcon?.let { icon ->
-                    val availablePx = dX.toInt() - iconLength
-                    if (availablePx > 0) {
-                        val src = Rect(0, 0, min(availablePx, icon.width), icon.height)
-                        val dstTop = itemView.top + (itemView.bottom - itemView.top - icon.height) / 2
-                        val dst = Rect(iconLength, dstTop, iconLength + src.width(), dstTop + src.height())
-                        c.drawBitmap(icon, src, dst, null)
-                    }
-                }
-            } else if (dX < 0) {
-                c.drawRect(itemView.right.toFloat() + dX, itemView.top.toFloat(),
-                        itemView.right.toFloat(), itemView.bottom.toFloat(), backgroundPaint)
-
-                swipeLeftIcon?.let { icon ->
-                    val availablePx = -dX.toInt() - iconLength
-                    if (availablePx > 0) {
-                        val src = Rect(max(0, icon.width - availablePx), 0, icon.width, icon.height)
-                        val dstTop = itemView.top + (itemView.bottom - itemView.top - icon.height) / 2
-                        val dst = Rect(itemView.right - iconLength - src.width(), dstTop,
-                                itemView.right - iconLength, dstTop + src.height())
-                        c.drawBitmap(icon, src, dst, null)
-                    }
+            val icon = if (dX > 0) swipeRightIcon else swipeLeftIcon
+            if (icon != null) {
+                val dstTop = itemView.top + (itemView.height - icon.height) / 2
+                val room = abs(dX).toInt()
+                // Draw only once the whole icon (plus its margin) fits in the revealed area
+                if (room >= iconLength * 2 + icon.width) {
+                    val dstLeft = if (dX > 0) itemView.left + iconLength else itemView.right - iconLength - icon.width
+                    iconPaint.alpha = SwipeVisuals.iconAlpha(progress)
+                    c.drawBitmap(icon, dstLeft.toFloat(), dstTop.toFloat(), iconPaint)
                 }
             }
 
@@ -146,15 +142,15 @@ class ConversationItemTouchCallback @Inject constructor(
     }
 
     private fun iconForAction(action: Int, tint: Int): Bitmap? {
-        val res = when (action) {
-            Preferences.SWIPE_ACTION_ARCHIVE -> R.drawable.ic_archive_white_24dp
-            Preferences.SWIPE_ACTION_DELETE -> R.drawable.ic_delete_white_24dp
-            Preferences.SWIPE_ACTION_BLOCK -> R.drawable.ic_block_white_24dp
-            Preferences.SWIPE_ACTION_CALL -> R.drawable.ic_call_white_24dp
-            Preferences.SWIPE_ACTION_READ -> R.drawable.ic_check_white_24dp
-            Preferences.SWIPE_ACTION_UNREAD -> R.drawable.ic_markunread_black_24dp
-            Preferences.SWIPE_ACTION_SPEAK -> R.drawable.ic_speaker_black_24dp
-            else -> null
+        val res = when (SwipeVisuals.iconFor(action)) {
+            SwipeIcon.ARCHIVE -> R.drawable.ic_archive_white_24dp
+            SwipeIcon.DELETE -> R.drawable.ic_delete_white_24dp
+            SwipeIcon.BLOCK -> R.drawable.ic_block_white_24dp
+            SwipeIcon.CALL -> R.drawable.ic_call_white_24dp
+            SwipeIcon.READ -> R.drawable.ic_check_white_24dp
+            SwipeIcon.UNREAD -> R.drawable.ic_markunread_black_24dp
+            SwipeIcon.SPEAK -> R.drawable.ic_speaker_black_24dp
+            null -> null
         }
 
         return res?.let(context.resources::getDrawable)
