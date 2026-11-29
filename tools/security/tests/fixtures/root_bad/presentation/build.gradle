@@ -1,0 +1,14 @@
+android {
+    compileSdk {
+        version = release(34) {
+            minorApiLevel = 1
+        }
+    }
+    defaultConfig {
+        applicationId 'app.fixture'
+        targetSdk 33
+    }
+}
+dependencies {
+    implementation "com.google.android.material:material:$material_version"
+}

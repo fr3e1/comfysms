@@ -19,13 +19,12 @@
 package dev.octoshrimpy.quik.common.util
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
-import dev.octoshrimpy.quik.util.FileUtils
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.schedulers.Schedulers
 import timber.log.Timber
-import java.io.FileNotFoundException
+import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
@@ -33,6 +32,9 @@ import javax.inject.Singleton
 
 /**
  * Based off Vipin Kumar's FileLoggingTree: https://medium.com/@vicky7230/file-logging-with-timber-4e63a1b86a66
+ *
+ * Only planted in debug builds (see [LoggingSetup]). Writes to the app-private `filesDir/logs/` folder, never to
+ * shared storage.
  */
 @Singleton
 class FileLoggingTree @Inject constructor(
@@ -41,22 +43,17 @@ class FileLoggingTree @Inject constructor(
 ) : Timber.DebugTree() {
     companion object {
         val TAG: String? = FileLoggingTree::class.simpleName
+        const val LOG_DIR = "logs"
     }
-
-    private var logFileUri: Uri? = null
 
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
         if (!prefs.logging.get()) return
 
         Schedulers.io().scheduleDirect {
             synchronized(this) {    // one thread can access file at a time
+                val now = System.currentTimeMillis()
                 val logItem =
-                    "${    // date/time
-                        SimpleDateFormat(
-                            "yyyy-MM-dd HH:mm:ss:SSS",
-                            Locale.getDefault()
-                        ).format(System.currentTimeMillis())
-                    } ${    // priority
+                    "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss:SSS", Locale.getDefault()).format(now)} ${
                         when (priority) {
                             Log.VERBOSE -> "V"
                             Log.DEBUG -> "D"
@@ -65,41 +62,16 @@ class FileLoggingTree @Inject constructor(
                             Log.ERROR -> "E"
                             else -> "?"
                         }
-                    }/${    // tag
-                        tag
-                    }: ${    // message
-                        message
-                    }${    // stack trace
-                        Log.getStackTraceString(t)
-                    }\n"
+                    }/$tag: $message${Log.getStackTraceString(t)}\n"
 
-                // if uri of log file not yet determined, get one now
-                if (logFileUri == null) {
-                    val filename = "Quik-log-${
-                        SimpleDateFormat(
-                            "yyyy-MM-dd",
-                            Locale.getDefault()
-                        ).format(System.currentTimeMillis())
-                    }.log"
-
-                    val (uri, e) = FileUtils.create(
-                        FileUtils.Location.Downloads,
-                        context,
-                        filename,
-                        "text/plain"
-                    )
-                    if (e is Exception)
-                        Log.e(TAG, "Error opening log file", e)
-                    else
-                        logFileUri = uri
-                }
-
-                logFileUri?.let {
-                    val e = FileUtils.append(context, it, logItem.toByteArray())
-                    if (e is FileNotFoundException)
-                        Log.e(TAG, "Log file went away. Lost log file item: $logItem", e)
-                    else if (e is Exception)
-                        Log.e(TAG, "Error while logging into file", e)
+                try {
+                    val dir = File(context.filesDir, LOG_DIR)
+                    if (!dir.isDirectory && !dir.mkdirs())
+                        throw IOException("cannot create log directory")
+                    val name = "Quik-log-${SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)}.log"
+                    File(dir, name).appendBytes(logItem.toByteArray())
+                } catch (e: IOException) {
+                    Log.e(TAG, "Error while logging into file", e)
                 }
             }
         }

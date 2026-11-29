@@ -1,0 +1,5 @@
+# fixture
+android.permission.READ_SMS
+android.permission.FOREGROUND_SERVICE_DATA_SYNC
+android.permission.WRITE_EXTERNAL_STORAGE
+{appId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

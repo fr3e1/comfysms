@@ -18,7 +18,10 @@
  */
 package dev.octoshrimpy.quik.common
 
+import android.app.AlarmManager
 import android.app.Application
+import android.content.Context
+import android.os.Build
 import androidx.emoji2.bundled.BundledEmojiCompatConfig
 import androidx.emoji2.text.EmojiCompat
 import androidx.work.Configuration
@@ -30,10 +33,13 @@ import dagger.android.AndroidInjector
 import dagger.android.DispatchingAndroidInjector
 import dagger.android.HasAndroidInjector
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.common.util.FileLoggingTree
+import dev.octoshrimpy.quik.common.util.LoggingSetup
 import dev.octoshrimpy.quik.injection.AppComponentManager
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.interactor.SpeakThreads
+import dev.octoshrimpy.quik.interactor.UpdateScheduledMessageAlarms
 import dev.octoshrimpy.quik.manager.ReferralManager
 import dev.octoshrimpy.quik.migration.QkMigration
 import dev.octoshrimpy.quik.migration.QkRealmMigration
@@ -68,6 +74,8 @@ class QKApplication : Application(), HasAndroidInjector {
     lateinit var referralManager: ReferralManager
     @Inject
     lateinit var workerFactory: WorkerFactory
+    @Inject
+    lateinit var updateScheduledMessageAlarms: UpdateScheduledMessageAlarms
 
     override fun onCreate() {
         super.onCreate()
@@ -93,8 +101,16 @@ class QKApplication : Application(), HasAndroidInjector {
 
         nightModeManager.updateCurrentTheme()
 
-        // configure timber logging
-        Timber.plant(Timber.DebugTree(), fileLoggingTree)
+        // Without the exact-alarm permission the OS drops our exact alarms and nothing else re-registers them until
+        // the next boot/grant. Re-register (inexact, via AlarmPolicy) so scheduled messages still go out.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !(getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+        ) {
+            updateScheduledMessageAlarms.execute(Unit)
+        }
+
+        // configure timber logging: debug builds only, release plants no tree (AC25)
+        LoggingSetup.trees(BuildConfig.DEBUG, fileLoggingTree).forEach { Timber.plant(it) }
 
         // configure emoji compatibility with bundled package
         // (bundled library works with no play-services/gsm os versions)

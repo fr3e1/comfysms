@@ -139,7 +139,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
                     val data = parseEmojiPatternsJson(json)
                     localeTag to data
                 } catch (e: Exception) {
-                    Timber.w(e, "Failed parsing emoji patterns asset: $filename")
+                    Timber.w(e, "Failed parsing emoji patterns asset: $filename") // log-ok: bundled asset name
                     null
                 }
             }

@@ -495,7 +495,7 @@ object QkTransaction {
             val fileName = "send." + UUID.randomUUID() + ".dat"
             val mSendFile = File(context.cacheDir, fileName)
 
-            Timber.v("using file name $fileName")
+            Timber.v("using file name $fileName") // log-ok: random send.<uuid>.dat cache file, no content
 
             val contentUri = try {
                 FileOutputStream(mSendFile).use {

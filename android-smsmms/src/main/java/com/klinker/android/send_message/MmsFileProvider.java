@@ -25,6 +25,7 @@ import android.text.TextUtils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 public class MmsFileProvider extends ContentProvider {
     @Override
@@ -65,7 +66,17 @@ public class MmsFileProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String fileMode) throws FileNotFoundException {
-        File file = new File(getContext().getCacheDir(), uri.getPath());
+        File cacheDir = getContext().getCacheDir();
+        File file = new File(cacheDir, uri.getPath());
+        // refuse paths that escape the cache directory (e.g. "..", symlinks)
+        try {
+            String root = cacheDir.getCanonicalPath() + File.separator;
+            if (!file.getCanonicalPath().startsWith(root)) {
+                throw new FileNotFoundException("Path outside cache directory");
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException("Cannot resolve path");
+        }
         int mode = (TextUtils.equals(fileMode, "r") ? ParcelFileDescriptor.MODE_READ_ONLY :
                 ParcelFileDescriptor.MODE_WRITE_ONLY
                         |ParcelFileDescriptor.MODE_TRUNCATE

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.fixture">
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="app.fixture.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+    <application android:allowBackup="true" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        <activity android:name="app.fixture.MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
+        </activity>
+        <activity android:name="app.fixture.ComposeActivity" android:exported="true" />
+        <activity android:name="app.fixture.ImplicitActivity">
+            <intent-filter><action android:name="android.intent.action.VIEW" /></intent-filter>
+        </activity>
+        <receiver android:name="app.fixture.SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_DELIVER" /></intent-filter>
+        </receiver>
+        <receiver android:name="app.fixture.SpeakThreadsReceiver" android:exported="true">
+            <intent-filter><action android:name="app.fixture.action.ACTION_NOTIFY_DATASET_CHANGED" /></intent-filter>
+        </receiver>
+        <service android:name="app.fixture.BackupService" android:exported="false" />
+    </application>
+</manifest>
