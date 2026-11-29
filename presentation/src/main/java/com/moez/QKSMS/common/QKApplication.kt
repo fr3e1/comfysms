@@ -39,7 +39,7 @@ import dev.octoshrimpy.quik.common.util.LoggingSetup
 import dev.octoshrimpy.quik.injection.AppComponentManager
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.interactor.SpeakThreads
-import dev.octoshrimpy.quik.interactor.UpdateScheduledMessageAlarms
+import dev.octoshrimpy.quik.interactor.RearmScheduledMessageAlarms
 import dev.octoshrimpy.quik.manager.ReferralManager
 import dev.octoshrimpy.quik.migration.QkMigration
 import dev.octoshrimpy.quik.migration.QkRealmMigration
@@ -75,7 +75,7 @@ class QKApplication : Application(), HasAndroidInjector {
     @Inject
     lateinit var workerFactory: WorkerFactory
     @Inject
-    lateinit var updateScheduledMessageAlarms: UpdateScheduledMessageAlarms
+    lateinit var rearmScheduledMessageAlarms: RearmScheduledMessageAlarms
 
     override fun onCreate() {
         super.onCreate()
@@ -102,11 +102,11 @@ class QKApplication : Application(), HasAndroidInjector {
         nightModeManager.updateCurrentTheme()
 
         // Without the exact-alarm permission the OS drops our exact alarms and nothing else re-registers them until
-        // the next boot/grant. Re-register (inexact, via AlarmPolicy) so scheduled messages still go out.
+        // the next boot/grant. Re-arm only (inexact, via AlarmPolicy): never sends here, the alarm sends.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !(getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
         ) {
-            updateScheduledMessageAlarms.execute(Unit)
+            rearmScheduledMessageAlarms.execute(Unit)
         }
 
         // configure timber logging: debug builds only, release plants no tree (AC25)

@@ -29,6 +29,7 @@ import dev.octoshrimpy.quik.util.Constants
 import dev.octoshrimpy.quik.util.FileUtils
 import io.reactivex.Flowable
 import io.realm.RealmList
+import dev.octoshrimpy.quik.util.FileNames
 import java.util.UUID
 import javax.inject.Inject
 
@@ -69,7 +70,7 @@ class AddScheduledMessage @Inject constructor(
                     *params.attachments.map { attachmentUri ->
                         try {
                             // get filename of input uri or use random uuid on fail to get
-                            val filename = attachmentUri.getName(context) ?: UUID.randomUUID()
+                            val filename = FileNames.sanitize(attachmentUri.getName(context))
 
                             val (localUri, e) = FileUtils.createAndWrite(
                                 context,

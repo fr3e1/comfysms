@@ -30,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var updateScheduledMessageAlarms: UpdateScheduledMessageAlarms
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
         AndroidInjection.inject(this, context)
 
         val result = goAsync()
