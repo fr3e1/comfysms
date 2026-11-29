@@ -41,17 +41,13 @@ class ComposeActivityModule {
      * True when the activity was launched through the exported share alias, i.e. by another app. Such
      * launches must ignore every internal extra (see [ExternalIntentPolicy.INTERNAL_EXTRAS]).
      */
-    // caps for launches from other apps (keep equal to ExternalIntentPolicy.MAX_EXTERNAL_* once foundation adds them)
-    private val MAX_EXTERNAL_ATTACHMENTS = 10
-    private val MAX_EXTERNAL_RECIPIENTS = 20
-
     private fun notifyDropped(activity: ComposeActivity) =
         Toast.makeText(activity, R.string.comfy_chat_share_limit_toast, Toast.LENGTH_LONG).show()
 
     private fun capRecipients(activity: ComposeActivity, addresses: List<String>): List<String> {
-        if (!isExternal(activity) || addresses.size <= MAX_EXTERNAL_RECIPIENTS) return addresses
+        if (!isExternal(activity) || addresses.size <= ExternalIntentPolicy.MAX_EXTERNAL_RECIPIENTS) return addresses
         notifyDropped(activity)
-        return addresses.take(MAX_EXTERNAL_RECIPIENTS)
+        return addresses.take(ExternalIntentPolicy.MAX_EXTERNAL_RECIPIENTS)
     }
 
     private fun isExternal(activity: ComposeActivity): Boolean =
@@ -134,7 +130,7 @@ class ComposeActivityModule {
         val safeUris = uris.filter { UriSafety.isSafeIncomingAttachment(it, activity) }
         if (safeUris.size != uris.size)
             Timber.w("Dropped ${uris.size - safeUris.size} unsafe shared attachment(s)")
-        val cappedUris = safeUris.take(MAX_EXTERNAL_ATTACHMENTS)
+        val cappedUris = safeUris.take(ExternalIntentPolicy.MAX_EXTERNAL_ATTACHMENTS)
         if (cappedUris.size != safeUris.size) notifyDropped(activity)
         return cappedUris.map { Attachment(activity, it) }
     }
