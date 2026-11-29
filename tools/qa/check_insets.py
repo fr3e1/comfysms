@@ -58,7 +58,7 @@ def intersects(a, b):
 def find_overlaps(root, package, bars):
     """Returns a description for every clickable/text node of `package` that overlaps a bar frame.
 
-    A text-less container node (it has child nodes) is skipped: a full-height drawer panel or a side panel only
+    A text-less container node that holds text or clickable descendants is skipped: a full-height drawer panel or a side panel only
     overlaps the bars with its non-interactive background, and its children are checked on their own. A leaf that
     is clickable but has no text (an icon button) is still reported.
     """
@@ -72,7 +72,11 @@ def find_overlaps(root, package, bars):
         if not m:
             continue
         rect = tuple(map(int, m.groups()))
-        is_background_container = not node.get("text") and len(node) > 0
+        # a panel background is skipped only if it holds real content (text or clickable descendants) that is
+        # checked on its own; a clickable node whose children are all inert (an icon-only row) is content itself
+        is_background_container = not node.get("text") and any(
+            d.get("text") or d.get("clickable") == "true" for d in node.iter("node") if d is not node
+        )
         for kind, frame in bars:
             if intersects(rect, frame) and not is_background_container:
                 failures.append(f"{node.get('resource-id') or node.get('class')} {list(rect)} overlaps {kind} {list(frame)}")
