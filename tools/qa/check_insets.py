@@ -55,6 +55,10 @@ def intersects(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
+def contains(outer, inner):
+    return outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", required=True)
@@ -94,6 +98,9 @@ def main():
             continue
         rect = tuple(map(int, m.groups()))
         for kind, frame in bars:
+            # a text-less container that spans a whole bar (e.g. the full-height drawer panel) is not content
+            if not node.get("text") and contains(rect, frame):
+                continue
             if intersects(rect, frame):
                 failures.append(f"{node.get('resource-id') or node.get('class')} {list(rect)} overlaps {kind} {list(frame)}")
 
