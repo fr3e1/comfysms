@@ -19,8 +19,10 @@
 package dev.octoshrimpy.quik.feature.settings
 
 import android.content.Context
+import android.os.Build
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
+import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.Navigator
@@ -105,8 +107,44 @@ class SettingsPresenter @Inject constructor(
         disposables += prefs.autoColor.asObservable()
                 .subscribe { autoColor -> newState { copy(autoColor = autoColor) } }
 
-        disposables += prefs.systemFont.asObservable()
-            .subscribe { enabled -> newState { copy(systemFontEnabled = enabled) } }
+        val themeSourceLabels = context.resources.getStringArray(R.array.comfy_theme_sources).toList()
+        disposables += prefs.themeSource.asObservable()
+            .subscribe { source ->
+                newState {
+                    copy(themeSourceSummary = SettingsPolicy.optionLabel(themeSourceLabels, source), themeSourceId = source)
+                }
+            }
+
+        val fontFamilyLabels = context.resources.getStringArray(R.array.comfy_font_families).toList()
+        disposables += prefs.fontFamily.asObservable()
+            .subscribe { font ->
+                newState { copy(fontFamilySummary = SettingsPolicy.optionLabel(fontFamilyLabels, font), fontFamilyId = font) }
+            }
+
+        disposables += prefs.avatarsInList.asObservable()
+            .subscribe { enabled -> newState { copy(avatarsInList = enabled) } }
+
+        val avatarShapeLabels = context.resources.getStringArray(R.array.comfy_avatar_shapes).toList()
+        disposables += prefs.avatarShape.asObservable()
+            .subscribe { shape ->
+                newState {
+                    copy(avatarShapeSummary = SettingsPolicy.optionLabel(avatarShapeLabels, shape), avatarShapeId = shape)
+                }
+            }
+
+        val enterBehaviorLabels = context.resources.getStringArray(R.array.comfy_enter_behaviors).toList()
+        disposables += prefs.enterBehavior.asObservable()
+            .subscribe { behavior ->
+                newState {
+                    copy(
+                        enterBehaviorSummary = SettingsPolicy.optionLabel(enterBehaviorLabels, behavior),
+                        enterBehaviorId = behavior
+                    )
+                }
+            }
+
+        disposables += prefs.animations.asObservable()
+            .subscribe { enabled -> newState { copy(animationsEnabled = enabled) } }
 
         disposables += prefs.showStt.asObservable()
             .subscribe { enabled -> newState { copy(showStt = enabled) } }
@@ -157,7 +195,7 @@ class SettingsPresenter @Inject constructor(
         view.preferenceClicks()
                 .autoDisposable(view.scope())
                 .subscribe {
-                    Timber.v("Preference click: ${context.resources.getResourceName(it.id)}")
+                    Timber.v("Preference click: ${context.resources.getResourceName(it.id)}") // log-ok: view resource id name, no user data
 
                     when (it.id) {
                         R.id.theme -> view.showThemePicker()
@@ -196,7 +234,19 @@ class SettingsPresenter @Inject constructor(
                             prefs.autoColor.set(!prefs.autoColor.get())
                         }
 
-                        R.id.systemFont -> prefs.systemFont.set(!prefs.systemFont.get())
+                        R.id.themeSource -> view.showThemeSourceDialog()
+
+                        R.id.chatStyle -> view.showChatStyle()
+
+                        R.id.fontFamily -> view.showFontFamilyDialog()
+
+                        R.id.avatarsInList -> prefs.avatarsInList.set(!prefs.avatarsInList.get())
+
+                        R.id.avatarShape -> view.showAvatarShapeDialog()
+
+                        R.id.enterBehavior -> view.showEnterBehaviorDialog()
+
+                        R.id.animations -> prefs.animations.set(!prefs.animations.get())
 
                         R.id.showStt -> {
                             prefs.showStt.set(!prefs.showStt.get())
@@ -223,6 +273,7 @@ class SettingsPresenter @Inject constructor(
                 }
 
         view.aboutLongClicks()
+                .filter { SettingsPolicy.loggingToggleEnabled(BuildConfig.DEBUG) }
                 .map { !prefs.logging.get() }
                 .doOnNext { enabled -> prefs.logging.set(enabled) }
                 .autoDisposable(view.scope())
@@ -265,6 +316,22 @@ class SettingsPresenter @Inject constructor(
         view.messageLinkHandlingSelected()
             .autoDisposable(view.scope())
             .subscribe(prefs.messageLinkHandling::set)
+
+        view.themeSourceSelected()
+            .autoDisposable(view.scope())
+            .subscribe { prefs.themeSource.set(SettingsPolicy.sanitizeThemeSource(it, Build.VERSION.SDK_INT)) }
+
+        view.fontFamilySelected()
+            .autoDisposable(view.scope())
+            .subscribe(prefs.fontFamily::set)
+
+        view.avatarShapeSelected()
+            .autoDisposable(view.scope())
+            .subscribe(prefs.avatarShape::set)
+
+        view.enterBehaviorSelected()
+            .autoDisposable(view.scope())
+            .subscribe(prefs.enterBehavior::set)
     }
 
 }
