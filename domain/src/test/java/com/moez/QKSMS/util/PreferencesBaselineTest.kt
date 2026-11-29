@@ -70,6 +70,45 @@ class PreferencesBaselineTest {
         }
     }
 
+    @Test
+    fun newPreferencesHaveTheContractKeysAndDefaults() {
+        val baseline = golden.readLines().filter { it.isNotEmpty() }.toSet()
+        val added = extract(source.readText()).filter { it !in baseline }.toSet()
+        val expected = setOf(
+            "Integer|themeSource|, if (Build.VERSION.SDK_INT >= 31) THEME_SOURCE_DYNAMIC else THEME_SOURCE_CUSTOM",
+            "Integer|bubbleStyle|, BUBBLE_STYLE_ROUNDED",
+            "Integer|bubbleInColor|, COLOR_AUTO",
+            "Integer|bubbleOutColor|, COLOR_AUTO",
+            "Integer|fontFamily|, FONT_LATO",
+            "Integer|fontFamily|",
+            "Integer|chatBackground|, CHAT_BG_NONE",
+            "Integer|chatBackgroundColor|, 0xFFECEFF1.toInt()",
+            "Long|chatBackgroundImageVersion|, 0L",
+            "Integer|enterBehavior|, ENTER_NEWLINE",
+            "Integer|timestampMode|, TIMESTAMP_GROUPED",
+            "Boolean|avatarsInChat|, true",
+            "Boolean|avatarsInList|, true",
+            "Integer|avatarShape|, AVATAR_SHAPE_CIRCLE",
+            "Boolean|animations|, true",
+            "Integer|ledColor|, LED_DEFAULT",
+            "Integer|ledColor_\$threadId|, default.get()"
+        )
+        assertEquals(expected, added)
+    }
+
+    @Test
+    fun ledColorAndMigrationWiringMatchContract() {
+        val text = source.readText().replace(Regex("""\s+"""), " ")
+        assertTrue(text.contains("fun ledColor(threadId: Long = 0): Preference<Int> {"))
+        assertTrue(text.contains("0L -> default else -> rxPrefs.getInteger(\"ledColor_\$threadId\", default.get())"))
+        assertTrue(text.contains(
+            "if (!rxPrefs.getInteger(\"fontFamily\").isSet) { " +
+                "fontFamily.set(PreferenceMigrations.fontFamilyFromLegacy(systemFont.get())) }"))
+        // properties precede init (property order matters for init)
+        assertTrue(text.indexOf("val animations =") < text.indexOf("init {"))
+        assertTrue(text.indexOf("val systemFont =") < text.indexOf("val fontFamily ="))
+    }
+
     private fun extract(text: String): List<String> {
         val result = mutableListOf<String>()
         val start = Regex("""rxPrefs\.get(\w+)\(\s*"([^"]+)"""")
@@ -89,5 +128,6 @@ class PreferencesBaselineTest {
         }
         return result.sorted()
     }
+
 
 }

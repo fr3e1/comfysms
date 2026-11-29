@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.common.security
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,44 @@ class UriSafetyTest {
         // The decision depends on scheme and authority only; path traversal in the path part is the provider's job
         assertTrue(UriSafety.isSafeIncomingAttachment("content", "media", own))
         assertFalse(UriSafety.isSafeIncomingAttachment("content", "app.comfysms.mmspart", own))
+    }
+
+    @Test
+    fun systemTelephonyAuthoritiesAreRejected() {
+        (UriSafety.SYSTEM_TELEPHONY_AUTHORITIES + listOf("MMS", "Sms", "MMS-SMS", "Com.Android.Providers.Telephony"))
+            .forEach { assertFalse(it, UriSafety.isSafeIncomingAttachment("content", it, own)) }
+    }
+
+    @Test
+    fun mmsPartUriIsRejected() {
+        // content://mms/part/12 has scheme "content" and authority "mms"
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "mms", emptySet()))
+    }
+
+    @Test
+    fun telephonyListIsExactlyTheContractList() {
+        assertEquals(setOf("mms", "sms", "mms-sms", "telephony", "icc", "com.android.providers.telephony"),
+            UriSafety.SYSTEM_TELEPHONY_AUTHORITIES)
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "icc", own))
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "mms-sms", own))
+    }
+
+    @Test
+    fun crossUserPrefixIsIgnored() {
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "0@mms", own))
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "0@app.comfysms.mmspart", own))
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "0@media", own))
+        assertFalse(UriSafety.isSafeIncomingAttachment("content", "0@", own))
+    }
+
+    @Test
+    fun ordinaryProvidersStayAccepted() {
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "media", own))
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "com.google.android.apps.photos.contentprovider", own))
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "org.example.app.fileprovider", own))
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "smsfoo", own))
+        // contact vCard shares stay accepted (ADR-024)
+        assertTrue(UriSafety.isSafeIncomingAttachment("content", "com.android.contacts", own))
     }
 
 }
