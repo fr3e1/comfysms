@@ -23,6 +23,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.animation.AlphaAnimation
 import android.widget.RelativeLayout
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
 import dev.octoshrimpy.quik.common.util.extensions.setTint
@@ -34,6 +36,7 @@ import javax.inject.Inject
 class DetailedChipView(context: Context) : RelativeLayout(context) {
 
     @Inject lateinit var colors: Colors
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     private val binding: ContactChipDetailedBinding
 
@@ -62,8 +65,14 @@ class DetailedChipView(context: Context) : RelativeLayout(context) {
         }
     }
 
+    private fun fade(from: Float, to: Float) {
+        clearAnimation()
+        if (motionPolicy.enabled())
+            startAnimation(AlphaAnimation(from, to).apply { duration = motionPolicy.duration(Motion.DURATION_SHORT) })
+    }
+
     fun show() {
-        startAnimation(AlphaAnimation(0f, 1f).apply { duration = 200 })
+        fade(0f, 1f)
 
         visibility = View.VISIBLE
         requestFocus()
@@ -71,7 +80,7 @@ class DetailedChipView(context: Context) : RelativeLayout(context) {
     }
 
     fun hide() {
-        startAnimation(AlphaAnimation(1f, 0f).apply { duration = 200 })
+        fade(1f, 0f)
 
         visibility = View.GONE
         clearFocus()

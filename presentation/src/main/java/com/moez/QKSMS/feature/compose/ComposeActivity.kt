@@ -45,6 +45,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -238,6 +239,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                     (if (sendMode) 0 else InputType.TYPE_TEXT_FLAG_MULTI_LINE)
         )
+        // the keyboard only re-reads imeOptions / input type on a restart
+        getSystemService(InputMethodManager::class.java)?.restartInput(binding.message)
     }
 
     /** Returns true when the key / action was handled here. SEND only follows the send button path. */
@@ -249,11 +252,10 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             true
         }
         EnterKeyPolicy.Action.INSERT_NEWLINE -> {
-            binding.message.text?.replace(
-                binding.message.selectionStart.coerceAtLeast(0),
-                binding.message.selectionEnd.coerceAtLeast(0),
-                "\n"
+            val (start, end) = EnterKeyPolicy.selectionRange(
+                binding.message.selectionStart, binding.message.selectionEnd
             )
+            binding.message.text?.replace(start, end, "\n")
             true
         }
         EnterKeyPolicy.Action.CONSUME -> true
@@ -281,9 +283,14 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         backCallback = onBackPressedDispatcher.addCallback(this, false) { backPressedIntent.onNext(Unit) }
         viewModel.bindView(this)
 
-        binding.contentView.layoutTransition = LayoutTransition().apply {
-            disableTransitionType(LayoutTransition.CHANGING)
-        }
+        // layout transitions only run while animations are on (in-app toggle and system scale)
+        prefs.animations.asObservable()
+            .autoDisposable(scope())
+            .subscribe {
+                binding.contentView.layoutTransition =
+                    if (motionPolicy.enabled()) LayoutTransition().apply { disableTransitionType(LayoutTransition.CHANGING) }
+                    else null
+            }
             chipsAdapter.view = binding.chips
 
             binding.chips.itemAnimator = null
