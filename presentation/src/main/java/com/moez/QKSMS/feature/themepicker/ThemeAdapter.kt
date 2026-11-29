@@ -25,6 +25,7 @@ import android.view.ViewGroup
 import com.google.android.flexbox.FlexDirection
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayout
+import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkAdapter
 import dev.octoshrimpy.quik.common.base.QkBindingViewHolder
 import dev.octoshrimpy.quik.common.util.Colors
@@ -88,6 +89,8 @@ class ThemeAdapter @Inject constructor(
                     val itemBinding = ThemeListItemBinding.inflate(LayoutInflater.from(context), binding.palette, false)
 
                     // Send clicks to the selected subject
+                    itemBinding.root.contentDescription = context.getString(
+                            R.string.comfy_color_swatch_description, String.format("#%06X", color and 0xFFFFFF))
                     itemBinding.root.setOnClickListener { colorSelected.onNext(color) }
 
                     // Apply the color to the view

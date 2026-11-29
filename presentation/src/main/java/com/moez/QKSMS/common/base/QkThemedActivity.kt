@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.common.base
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
@@ -102,6 +103,7 @@ abstract class QkThemedActivity : QkActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(getActivityThemeRes(prefs.black.get()))
         applyDynamicColors()
+        applyAmoledBlack()
         super.onCreate(savedInstanceState)
 
         // When certain preferences change, we need to recreate the activity
@@ -145,6 +147,14 @@ abstract class QkThemedActivity : QkActivity() {
                     .setContentBasedSource(prefs.theme().get())
                     .build()
             DynamicColors.applyToActivityIfAvailable(this, options)
+        }
+    }
+
+    /** Dynamic colour overlays reset the surface roles, so pure black is re-applied on top when it is active. */
+    private fun applyAmoledBlack() {
+        val isNight = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        if (ThemeResolver.useBlack(isNight, prefs.black.get())) {
+            getTheme().applyStyle(R.style.ThemeOverlay_Comfy_AmoledBlack, true)
         }
     }
 
