@@ -40,4 +40,8 @@ object SettingsPolicy {
 
     /** Label for an option id; a missing or unknown id shows the first (default) label. */
     fun optionLabel(labels: List<String>, id: Int): String = labels.getOrNull(id) ?: labels.firstOrNull().orEmpty()
+
+    /** Summary of the backup location row: the chosen folder's name, else the "Set folder" prompt. */
+    fun backupLocationSummary(folderName: String?, fallback: String): String =
+        folderName?.takeIf { it.isNotBlank() } ?: fallback
 }

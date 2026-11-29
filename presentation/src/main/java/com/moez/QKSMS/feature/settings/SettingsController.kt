@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.feature.settings
 import android.animation.ObjectAnimator
 import android.app.TimePickerDialog
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Build
 import android.text.format.DateFormat
 import android.view.LayoutInflater
@@ -40,7 +41,11 @@ import dev.octoshrimpy.quik.common.QkChangeHandler
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.QkDialog
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.beginStyleTransition
+import dev.octoshrimpy.quik.common.theme.FontFamilies
 import dev.octoshrimpy.quik.common.util.Colors
+import dev.octoshrimpy.quik.common.util.FontProvider
+import dev.octoshrimpy.quik.common.util.TextViewStyler
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
@@ -76,6 +81,9 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     @Inject lateinit var avatarShapeDialog: QkDialog
     @Inject lateinit var enterBehaviorDialog: QkDialog
     @Inject lateinit var motionPolicy: MotionPolicy
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var textViewStyler: TextViewStyler
+    @Inject lateinit var fontProvider: FontProvider
 
     @Inject override lateinit var presenter: SettingsPresenter
 
@@ -99,7 +107,9 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     }
 
     override fun onViewCreated() {
-        binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = true }, 100)
+        if (motionPolicy.enabled()) {
+            binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = true }, 100)
+        }
 
         when (Build.VERSION.SDK_INT >= 29) {
             true -> nightModeDialog.adapter.setData(R.array.night_modes)
@@ -116,9 +126,30 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
         avatarShapeDialog.adapter.setData(R.array.comfy_avatar_shapes)
         enterBehaviorDialog.adapter.setData(R.array.comfy_enter_behaviors)
 
+        Observable.merge(prefs.fontFamily.asObservable().map { }, prefs.textSize.asObservable().map { })
+                .autoDisposable(scope())
+                .subscribe { rebindFontSamples() }
+
         binding.themeSource.setVisible(SettingsPolicy.themeSourceRowVisible(Build.VERSION.SDK_INT))
 
         binding.about.summary = context.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
+    }
+
+    /** Styles both sample lines from the current fontFamily and textSize, the same way TextViewStyler does for every
+     *  QkTextView. Runs synchronously in the preference callbacks; the activity recreate that follows is unchanged. */
+    private fun rebindFontSamples() {
+        val samples = listOf(binding.fontPreviewFamily, binding.fontPreviewSize)
+        binding.preferences.beginStyleTransition(motionPolicy)
+        val systemFamily = FontFamilies.systemFamilyName(prefs.fontFamily.get())
+        samples.forEach { sample ->
+            val style = sample.typeface?.style ?: Typeface.NORMAL
+            if (systemFamily == null) {
+                fontProvider.getLato { lato -> sample.setTypeface(lato, style) }
+            } else {
+                sample.setTypeface(Typeface.create(systemFamily, Typeface.NORMAL), style)
+            }
+            textViewStyler.setTextSize(sample, TextViewStyler.SIZE_PRIMARY)
+        }
     }
 
     override fun onAttach(view: View) {

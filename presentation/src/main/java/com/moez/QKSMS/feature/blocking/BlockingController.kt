@@ -59,7 +59,9 @@ class BlockingController : QkController<BlockingControllerBinding, BlockingView,
 
     override fun onViewCreated() {
         super.onViewCreated()
-        binding.parent.postDelayed({ binding.parent.animateLayoutChanges = true }, 100)
+        if (motionPolicy.enabled()) {
+            binding.parent.postDelayed({ binding.parent.animateLayoutChanges = true }, 100)
+        }
     }
 
     override fun onAttach(view: View) {

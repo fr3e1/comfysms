@@ -55,5 +55,9 @@
     <string name="comfy_about_qksms_title">QKSMS on GitHub</string>
     <string name="comfy_about_qksms_link" translatable="false">https://github.com/moezbhatti/qksms</string>
 
+    <string name="comfy_settings_about_title">About ComfySMS</string>
+    <string name="comfy_settings_font_preview">The quick brown fox, 12:30</string>
+    <string name="comfy_backup_restore_timeout_title">Restore paused</string>
+    <string name="comfy_backup_restore_timeout_text">Android stopped the restore after its time limit. Open Backup and restore again to continue; messages already restored are kept.</string>
     <string name="comfy_backup_unencrypted_warning">Backups are not encrypted. Anyone who can open the backup file can read your messages, so keep it somewhere private.</string>
 </resources>

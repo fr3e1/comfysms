@@ -48,8 +48,6 @@ class AboutPresenter @Inject constructor(
 
                         R.id.changelog -> externalNavigator.showChangelog()
 
-                        R.id.contact -> externalNavigator.showSupport()
-
                         R.id.license -> externalNavigator.showLicense()
 
                         R.id.comfyQuik -> openLink(R.string.comfy_about_quik_link)

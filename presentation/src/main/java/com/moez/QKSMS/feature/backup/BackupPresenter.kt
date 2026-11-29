@@ -28,9 +28,11 @@ import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.extensions.makeToast
 import dev.octoshrimpy.quik.interactor.PerformBackup
 import dev.octoshrimpy.quik.repository.BackupRepository
+import io.reactivex.Single
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.plusAssign
 import io.reactivex.schedulers.Schedulers
+import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -54,8 +56,17 @@ class BackupPresenter @Inject constructor(
             .subscribe { progress -> newState { copy(restoreProgress = progress) } }
     }
 
+    private fun refreshLocation() {
+        Single.fromCallable { backupRepo.getBackupDocumentTree()?.name.orEmpty() }
+            .subscribeOn(Schedulers.io())
+            .subscribe({ name -> newState { copy(locationName = name.takeIf { it.isNotBlank() }) } }, Timber::w)
+            .let { disposables += it }
+    }
+
     override fun bindIntents(view: BackupView) {
         super.bindIntents(view)
+
+        refreshLocation()
 
         view.setBackupLocationClicks()
             .observeOn(AndroidSchedulers.mainThread())
@@ -128,7 +139,10 @@ class BackupPresenter @Inject constructor(
 
         view.documentTreeSelected()
             .autoDisposable(view.scope())
-            .subscribe { uri -> backupRepo.persistBackupDirectory(uri) }
+            .subscribe { uri ->
+                backupRepo.persistBackupDirectory(uri)
+                refreshLocation()
+            }
 
         view.documentSelected()
             .observeOn(Schedulers.io())
