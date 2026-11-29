@@ -126,6 +126,12 @@ class MessagesAdapter @Inject constructor(
             contactCache.clear()
 
             // the first delivered data set is never animated; later messages that land at the end are
+            val threadId = value?.first?.takeIf { it.isValid }?.id
+            if (threadId != animationThreadId) {
+                animationThreadId = threadId
+                firstDataIds = null
+                animatedIds.clear()
+            }
             if (firstDataIds == null && value != null && value.second.isValid)
                 firstDataIds = value.second.mapTo(HashSet()) { it.id }
 
@@ -149,6 +155,8 @@ class MessagesAdapter @Inject constructor(
     // ids of the first delivered data set, and of messages already animated in (never re-animated on rebind)
     private var firstDataIds: Set<Long>? = null
     private val animatedIds = HashSet<Long>()
+    private var animationThreadId: Long? = null
+    private val appearingViews = java.util.WeakHashMap<View, Long>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QkViewHolder {
         // Use the parent's context to inflate the layout, otherwise link clicks will crash the app
@@ -158,6 +166,7 @@ class MessagesAdapter @Inject constructor(
         val body: TextView
         val parts: View
         val status: View
+        val timestamp: View
 
         if (viewType == VIEW_TYPE_MESSAGE_OUT) {
             val binding = MessageListItemOutBinding.inflate(inflater, parent, false)
@@ -165,6 +174,7 @@ class MessagesAdapter @Inject constructor(
             body = binding.body
             parts = binding.parts
             status = binding.status
+            timestamp = binding.timestamp
             binding.cancelIcon.setTint(theme.theme)
             binding.cancel.setTint(theme.theme)
             binding.sendNowIcon.setTint(theme.theme)
@@ -175,6 +185,7 @@ class MessagesAdapter @Inject constructor(
             body = binding.body
             parts = binding.parts
             status = binding.status
+            timestamp = binding.timestamp
         }
 
         body.hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
@@ -188,7 +199,11 @@ class MessagesAdapter @Inject constructor(
                     when (toggleSelection(it.id, false)) {
                         true -> view.isActivated = isSelected(it.id)
                         false -> {
-                            expanded[it.id] = status.visibility != View.VISIBLE
+                            expanded[it.id] = MessageDecorations.nextExpanded(
+                                prefs.timestampMode.get(),
+                                timestampVisible = timestamp.visibility == View.VISIBLE,
+                                statusVisible = status.visibility == View.VISIBLE
+                            )
                             notifyItemChanged(adapterPosition)
                         }
                     }
@@ -495,11 +510,17 @@ class MessagesAdapter @Inject constructor(
                 animatedIds.add(message.id)
 
         when {
-            isNew && message.isMe() -> view.animateAppear(
-                motionPolicy, Motion.SEND_TRANSLATE_DP, Motion.SEND_START_SCALE
-            )
-            isNew -> view.animateAppear(motionPolicy, Motion.RECEIVE_TRANSLATE_DP)
+            isNew -> {
+                appearingViews[view] = message.id
+                if (message.isMe())
+                    view.animateAppear(motionPolicy, Motion.SEND_TRANSLATE_DP, Motion.SEND_START_SCALE)
+                else
+                    view.animateAppear(motionPolicy, Motion.RECEIVE_TRANSLATE_DP)
+            }
+            // a rebind of the message whose appear animation is running must not cancel it
+            appearingViews[view] == message.id -> Unit
             view.alpha != 1f || view.translationY != 0f || view.scaleX != 1f || view.scaleY != 1f -> {
+                appearingViews.remove(view)
                 view.animate().cancel()
                 view.alpha = 1f
                 view.translationY = 0f

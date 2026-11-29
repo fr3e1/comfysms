@@ -66,6 +66,20 @@ class MessageDecorationsTest {
         assertFalse(MessageDecorations.showTimestamp(99, minute, 0, false, false, true))
     }
 
+    @Test fun tapModeTogglesFromTimestampVisibility() {
+        // status already visible, timestamp hidden: the first tap must reveal the timestamp
+        assertTrue(MessageDecorations.nextExpanded(Preferences.TIMESTAMP_TAP, timestampVisible = false, statusVisible = true))
+        assertFalse(MessageDecorations.nextExpanded(Preferences.TIMESTAMP_TAP, timestampVisible = true, statusVisible = true))
+        assertTrue(MessageDecorations.nextExpanded(Preferences.TIMESTAMP_TAP, timestampVisible = false, statusVisible = false))
+    }
+
+    @Test fun otherModesToggleFromStatusVisibility() {
+        for (mode in listOf(Preferences.TIMESTAMP_GROUPED, Preferences.TIMESTAMP_ALWAYS, 99)) {
+            assertTrue(MessageDecorations.nextExpanded(mode, timestampVisible = true, statusVisible = false))
+            assertFalse(MessageDecorations.nextExpanded(mode, timestampVisible = false, statusVisible = true))
+        }
+    }
+
     @Test fun avatarSlots() {
         assertEquals(AvatarSlot.GONE, MessageDecorations.avatarSlot(true, true, false))
         assertEquals(AvatarSlot.GONE, MessageDecorations.avatarSlot(true, true, true))

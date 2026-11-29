@@ -44,6 +44,13 @@ object MessageDecorations {
                     (subIdChanged && subscriptionKnown)
     }
 
+    /**
+     * New "expanded" value after a tap on a bubble. TAP mode toggles from the timestamp's own visibility (so the
+     * first tap reveals it even when the status line is already showing); other modes toggle the status line.
+     */
+    fun nextExpanded(mode: Int, timestampVisible: Boolean, statusVisible: Boolean): Boolean =
+        if (mode == Preferences.TIMESTAMP_TAP) !timestampVisible else !statusVisible
+
     /** isOutgoing -> GONE; !avatarsInChat -> GONE; canGroupWithNext -> INVISIBLE; else VISIBLE. */
     fun avatarSlot(avatarsInChat: Boolean, isOutgoing: Boolean, canGroupWithNext: Boolean): AvatarSlot = when {
         isOutgoing -> AvatarSlot.GONE

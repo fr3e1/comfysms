@@ -23,6 +23,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Vibrator
 import android.telephony.SmsMessage
 import android.widget.Toast
@@ -62,6 +63,7 @@ import dev.octoshrimpy.quik.interactor.SendExistingMessage
 import dev.octoshrimpy.quik.interactor.SaveImage
 import dev.octoshrimpy.quik.interactor.SendNewMessage
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
+import dev.octoshrimpy.quik.manager.AlarmPolicy
 import dev.octoshrimpy.quik.manager.PermissionManager
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.Conversation
@@ -91,11 +93,14 @@ import io.reactivex.subjects.BehaviorSubject
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import timber.log.Timber
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Named
+
+private const val SHARED_TEXT_CACHE_DIR = "messages_text"
 
 class ComposeViewModel @Inject constructor(
     @Named("query") private val query: String,
@@ -431,7 +436,10 @@ class ComposeViewModel @Inject constructor(
             .observeOn(Schedulers.io())
             .withLatestFrom(view.messagesSelectedIntent) { _, messageIds -> messageIds }
             .mapNotNull { messageIds ->
-                val filename = "$SAVED_MESSAGE_TEXT_FILE_PREFIX${
+                // shared text files live in their own cache folder; older ones are deleted on each share
+                File(context.cacheDir, SHARED_TEXT_CACHE_DIR).listFiles()?.forEach { it.delete() }
+
+                val filename = "$SHARED_TEXT_CACHE_DIR/$SAVED_MESSAGE_TEXT_FILE_PREFIX${
                     SimpleDateFormat(
                         "yyyy-MM-dd-HH-mm-ss",
                         Locale.getDefault()
@@ -708,7 +716,8 @@ class ComposeViewModel @Inject constructor(
                     .mapNotNull { unmanagedMessagePart ->
                         try {
                             // get best name of attachment uri
-                            val filename = unmanagedMessagePart.getBestFilename()
+                            // the name can come from another app's provider: keep it a plain file name
+                            val filename = AttachmentFileName.sanitize(unmanagedMessagePart.getBestFilename())
 
                             val (cacheFileUri, e) = FileUtils.createAndWrite(
                                 context,
@@ -1185,16 +1194,23 @@ class ComposeViewModel @Inject constructor(
                     return@withLatestFrom false
                 }
 
-                val delay = when (prefs.sendDelay.get()) {
+                val configuredDelay = when (prefs.sendDelay.get()) {
                     Preferences.SEND_DELAY_SHORT -> 3000
                     Preferences.SEND_DELAY_MEDIUM -> 5000
                     Preferences.SEND_DELAY_LONG -> 10000
                     else -> 0
                 }
 
-                if ((delay != 0 || state.scheduled != 0L) && !permissionManager.hasExactAlarms()) {
-                    externalNavigator.showExactAlarmsSettings()
-                    return@withLatestFrom false
+                // exact alarms denied (ADR-029): a scheduled send prompts and is scheduled inexactly,
+                // an undo-delay send goes out immediately; a message is never both sent and scheduled
+                val alarmMode = AlarmPolicy.choose(Build.VERSION.SDK_INT, permissionManager.hasExactAlarms())
+                var delay = configuredDelay
+                if (state.scheduled != 0L) {
+                    if (SendTimingPolicy.scheduled(alarmMode) == SendTimingPolicy.Action.PROMPT_THEN_SCHEDULE_INEXACT)
+                        externalNavigator.showExactAlarmsSettings()
+                } else if (configuredDelay != 0 &&
+                    SendTimingPolicy.undoDelay(alarmMode) == SendTimingPolicy.Action.SEND_NOW) {
+                    delay = 0
                 }
 
                 val subId = state.subscription?.subscriptionId ?: -1

@@ -20,10 +20,12 @@ package dev.octoshrimpy.quik.feature.compose
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoMap
+import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.security.ExternalIntentPolicy
 import dev.octoshrimpy.quik.common.security.UriSafety
 import dev.octoshrimpy.quik.common.security.isSafeIncomingAttachment
@@ -39,6 +41,19 @@ class ComposeActivityModule {
      * True when the activity was launched through the exported share alias, i.e. by another app. Such
      * launches must ignore every internal extra (see [ExternalIntentPolicy.INTERNAL_EXTRAS]).
      */
+    // caps for launches from other apps (keep equal to ExternalIntentPolicy.MAX_EXTERNAL_* once foundation adds them)
+    private val MAX_EXTERNAL_ATTACHMENTS = 10
+    private val MAX_EXTERNAL_RECIPIENTS = 20
+
+    private fun notifyDropped(activity: ComposeActivity) =
+        Toast.makeText(activity, R.string.comfy_chat_share_limit_toast, Toast.LENGTH_LONG).show()
+
+    private fun capRecipients(activity: ComposeActivity, addresses: List<String>): List<String> {
+        if (!isExternal(activity) || addresses.size <= MAX_EXTERNAL_RECIPIENTS) return addresses
+        notifyDropped(activity)
+        return addresses.take(MAX_EXTERNAL_RECIPIENTS)
+    }
+
     private fun isExternal(activity: ComposeActivity): Boolean =
         ExternalIntentPolicy.isExternal(activity.intent.component?.className)
 
@@ -55,6 +70,9 @@ class ComposeActivityModule {
     @Provides
     @Named("addresses")
     fun provideAddresses(activity: ComposeActivity): List<String> =
+        capRecipients(activity, provideUncappedAddresses(activity))
+
+    private fun provideUncappedAddresses(activity: ComposeActivity): List<String> =
         if ((activity.intent?.data?.scheme == "sms") || (activity.intent?.data?.scheme == "smsto"))
             activity.intent?.data
                 ?.schemeSpecificPart
@@ -116,7 +134,9 @@ class ComposeActivityModule {
         val safeUris = uris.filter { UriSafety.isSafeIncomingAttachment(it, activity) }
         if (safeUris.size != uris.size)
             Timber.w("Dropped ${uris.size - safeUris.size} unsafe shared attachment(s)")
-        return safeUris.map { Attachment(activity, it) }
+        val cappedUris = safeUris.take(MAX_EXTERNAL_ATTACHMENTS)
+        if (cappedUris.size != safeUris.size) notifyDropped(activity)
+        return cappedUris.map { Attachment(activity, it) }
     }
 
     @Provides
