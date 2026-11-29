@@ -19,24 +19,42 @@
 package dev.octoshrimpy.quik.common.theme
 
 import android.content.Context
-import android.util.TypedValue
-import com.google.android.material.color.DynamicColors
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class DynamicColorSource @Inject constructor(private val context: Context) {
 
-    /** System dynamic primary colour for the current night mode; null below API 31 or if unavailable. */
+    private data class Key(val isNight: Boolean, val configHash: Int)
+
+    private var cacheKey: Key? = null
+    private var cacheValue: Int? = null
+
+    /**
+     * System dynamic primary colour for the app's night mode: system_accent1_600 (light) or system_accent1_200 (dark).
+     * null below API 31 or if the platform palette is unavailable. Cached per night mode and configuration.
+     */
+    @Synchronized
     fun primary(): Int? {
-        if (!DynamicColors.isDynamicColorAvailable()) return null
-        val themed = DynamicColors.wrapContextIfAvailable(context)
-        val value = TypedValue()
-        if (!themed.theme.resolveAttribute(dev.octoshrimpy.quik.R.attr.colorPrimary, value, true)) return null
-        return when {
-            value.type >= TypedValue.TYPE_FIRST_COLOR_INT && value.type <= TypedValue.TYPE_LAST_COLOR_INT -> value.data
-            value.resourceId != 0 -> themed.getColor(value.resourceId)
-            else -> null
+        if (!ThemeResolver.dynamicAvailable(Build.VERSION.SDK_INT)) return null
+        val config = context.resources.configuration
+        val systemNight = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val isNight = DynamicPalette.isNight(AppCompatDelegate.getDefaultNightMode(), systemNight)
+        val key = Key(isNight, config.hashCode())
+        if (key == cacheKey) return cacheValue
+        val value = try {
+            DynamicPalette.primary(isNight,
+                    context.getColor(android.R.color.system_accent1_200),
+                    context.getColor(android.R.color.system_accent1_600))
+        } catch (e: Resources.NotFoundException) {
+            null
         }
+        cacheKey = key
+        cacheValue = value
+        return value
     }
 }

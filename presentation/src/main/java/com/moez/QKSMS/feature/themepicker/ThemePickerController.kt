@@ -27,6 +27,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.Motion
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.motion.beginStyleTransition
 import dev.octoshrimpy.quik.common.util.Colors
@@ -90,7 +91,7 @@ class ThemePickerController(
         showBackButton(true)
 
         themedActivity?.supportActionBar?.let { toolbar ->
-            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, 0f).start()
+            setToolbarElevation(toolbar, 0f)
         }
     }
 
@@ -98,7 +99,18 @@ class ThemePickerController(
         super.onDetach(view)
 
         themedActivity?.supportActionBar?.let { toolbar ->
-            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, 8.dpToPx(toolbar.themedContext).toFloat()).start()
+            setToolbarElevation(toolbar, 8.dpToPx(toolbar.themedContext).toFloat())
+        }
+    }
+
+    /** Animated only while the in-app animations toggle and the system animator scale allow it. */
+    private fun setToolbarElevation(toolbar: androidx.appcompat.app.ActionBar, target: Float) {
+        if (motionPolicy.enabled()) {
+            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, target)
+                    .setDuration(motionPolicy.duration(Motion.DURATION_SHORT))
+                    .start()
+        } else {
+            toolbar.elevation = target
         }
     }
 
