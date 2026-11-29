@@ -23,6 +23,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.ImageView
+import android.widget.TextView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.signature.ObjectKey
@@ -71,6 +72,15 @@ class ChatBackgroundRenderer @Inject constructor(
             }
 
             else -> hide(target)
+        }
+    }
+
+    /** Keeps timestamps readable over a busy image: a soft dark shadow, only while the background is an image. */
+    fun styleTimestamp(view: TextView) {
+        if (prefs.chatBackground.get() == Preferences.CHAT_BG_IMAGE) {
+            view.setShadowLayer(4f * view.resources.displayMetrics.density, 0f, 0f, 0xCC000000.toInt())
+        } else {
+            view.setShadowLayer(0f, 0f, 0f, 0)
         }
     }
 
