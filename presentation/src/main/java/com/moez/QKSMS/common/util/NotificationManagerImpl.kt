@@ -85,6 +85,8 @@ class NotificationManagerImpl @Inject constructor(
         val MARK_TYPE_COUNT = MessageMarkReceiver.MarkType.values().size
 
         val VIBRATE_PATTERN = longArrayOf(0, 200, 0, 200)
+        /** NotificationChannel.setLockscreenVisibility value meaning "user choice" (hidden constant, -1000) */
+        private const val VISIBILITY_NO_OVERRIDE = -1000
     }
 
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -520,7 +522,7 @@ class NotificationManagerImpl @Inject constructor(
                         applyLights(prefs.ledColor(threadId).get())
                         enableVibration(true)
                         vibrationPattern = VIBRATE_PATTERN
-                        lockscreenVisibility = NotificationManager.VISIBILITY_NO_OVERRIDE
+                        lockscreenVisibility = VISIBILITY_NO_OVERRIDE
                         setSound(prefs.ringtone().get().let(Uri::parse), AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
