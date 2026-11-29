@@ -19,6 +19,7 @@
 package dev.octoshrimpy.quik.feature.main
 
 import android.Manifest
+import android.animation.LayoutTransition
 import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -49,6 +50,9 @@ import com.uber.autodispose.autoDisposable
 import dagger.android.AndroidInjection
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionInterpolators
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.androidxcompat.drawerOpen
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
 import dev.octoshrimpy.quik.common.util.extensions.autoScrollToStart
@@ -77,6 +81,7 @@ import javax.inject.Inject
 class MainActivity : QkThemedActivity(), MainView {
 
     @Inject lateinit var blockingDialog: BlockingDialog
+    @Inject lateinit var motionPolicy: MotionPolicy
     @Inject lateinit var disposables: CompositeDisposable
     @Inject lateinit var externalNavigator: ExternalNavigator
     @Inject lateinit var conversationsAdapter: ConversationsAdapter
@@ -390,8 +395,21 @@ class MainActivity : QkThemedActivity(), MainView {
         }
     }
 
+    /** Toolbar title/search swaps animate only while MotionPolicy allows it (AC19); re-evaluated on every resume. */
+    private fun applyToolbarTransition() {
+        binding.toolbar.layoutTransition = if (motionPolicy.enabled()) {
+            LayoutTransition().apply {
+                setDuration(motionPolicy.duration(Motion.DURATION_SHORT))
+                setInterpolator(LayoutTransition.CHANGING, MotionInterpolators.standard())
+            }
+        } else null
+    }
+
     override fun onResume() =
-        super.onResume().also { activityResumedIntent.onNext(true) }
+        super.onResume().also {
+            applyToolbarTransition()
+            activityResumedIntent.onNext(true)
+        }
 
     override fun onPause() =
         super.onPause().also { activityResumedIntent.onNext(false) }
