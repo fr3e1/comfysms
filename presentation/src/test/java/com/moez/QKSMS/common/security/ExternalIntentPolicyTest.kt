@@ -51,4 +51,10 @@ class ExternalIntentPolicyTest {
         assertEquals(10_000, ExternalIntentPolicy.MAX_SHARED_TEXT_CHARS)
     }
 
+    @Test
+    fun externalLimits() {
+        assertEquals(10, ExternalIntentPolicy.MAX_EXTERNAL_ATTACHMENTS)
+        assertEquals(20, ExternalIntentPolicy.MAX_EXTERNAL_RECIPIENTS)
+    }
+
 }
