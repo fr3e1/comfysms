@@ -44,6 +44,8 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -142,6 +144,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         )
     }
     override val backPressedIntent: Subject<Unit> = PublishSubject.create()
+    private lateinit var backCallback: OnBackPressedCallback
     override val confirmDeleteIntent: Subject<List<Long>> = PublishSubject.create()
     override val clearCurrentMessageIntent: Subject<Boolean> = PublishSubject.create()
     override val messageLinkAskIntent: Subject<Uri> by lazy { messageAdapter.messageLinkClicks }
@@ -220,6 +223,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding = ComposeActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
         showBackButton(true)
+        // intercept back only while messages are selected (clears the selection); otherwise the system handles it
+        backCallback = onBackPressedDispatcher.addCallback(this, false) { backPressedIntent.onNext(Unit) }
         viewModel.bindView(this)
 
         binding.contentView.layoutTransition = LayoutTransition().apply {
@@ -441,6 +446,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             finish()
             return
         }
+
+        backCallback.isEnabled = state.selectedMessages > 0
 
         threadId.onNext(state.threadId)
 
@@ -828,8 +835,6 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         cameraDestination = savedInstanceState.getParcelable(ComposeView.CAMERA_DESTINATION_KEY)
         super.onRestoreInstanceState(savedInstanceState)
     }
-
-    override fun onBackPressed() = backPressedIntent.onNext(Unit)
 
     override fun focusMessage() {
         binding.message.requestFocus()

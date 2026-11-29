@@ -23,6 +23,8 @@ import android.view.Menu
 import android.view.MenuItem
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProviders
 import com.jakewharton.rxbinding2.view.clicks
@@ -53,6 +55,7 @@ class ScheduledActivity : QkThemedActivity(), ScheduledView {
     override val sendScheduledMessages: Subject<List<Long>> = PublishSubject.create()
     override val editScheduledMessage: Subject<Long> = PublishSubject.create()
     override val backPressedIntent: Subject<Unit> = PublishSubject.create()
+    private lateinit var backCallback: OnBackPressedCallback
 
     private val viewModel by lazy {
         ViewModelProviders.of(this, viewModelFactory)[ScheduledViewModel::class.java]
@@ -65,6 +68,8 @@ class ScheduledActivity : QkThemedActivity(), ScheduledView {
         setContentView(binding.root)
         setTitle(R.string.scheduled_title)
         showBackButton(true)
+        // only intercept back while messages are selected (clears the selection); otherwise the system handles it
+        backCallback = onBackPressedDispatcher.addCallback(this, false) { backPressedIntent.onNext(Unit) }
         viewModel.bindView(this)
 
         scheduledMessageAdapter.emptyView = binding.empty
@@ -79,6 +84,8 @@ class ScheduledActivity : QkThemedActivity(), ScheduledView {
     }
 
     override fun render(state: ScheduledState) {
+        backCallback.isEnabled = state.selectedMessages > 0
+
         scheduledMessageAdapter.updateData(state.scheduledMessages)
 
         setTitle(
@@ -105,8 +112,6 @@ class ScheduledActivity : QkThemedActivity(), ScheduledView {
         // show compose button
         binding.compose.isVisible = state.conversationId == null
     }
-
-    override fun onBackPressed() = backPressedIntent.onNext(Unit)
 
     override fun clearSelection() = scheduledMessageAdapter.clearSelection()
 

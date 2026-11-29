@@ -28,11 +28,15 @@ import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import dev.octoshrimpy.quik.common.util.extensions.applySystemBarInsets
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.isVisible
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProviders
@@ -138,12 +142,15 @@ class MainActivity : QkThemedActivity(), MainView {
     }
     private val changelogDialog by lazy { ChangelogDialog(this) }
     private val backPressedSubject: Subject<NavItem> = PublishSubject.create()
+    private lateinit var backCallback: OnBackPressedCallback
 
     override fun onCreate(savedInstanceState: Bundle?) {
         AndroidInjection.inject(this)
         super.onCreate(savedInstanceState)
         binding = MainActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // intercept back only while it has something to undo (drawer, search, selection, non-inbox page)
+        backCallback = onBackPressedDispatcher.addCallback(this, false) { backPressedSubject.onNext(NavItem.BACK) }
         viewModel.bindView(this)
         onNewIntentIntent.onNext(intent)
 
@@ -213,6 +220,8 @@ class MainActivity : QkThemedActivity(), MainView {
             finish()
             return
         }
+
+        backCallback.isEnabled = state.drawerOpen || state.page !is Inbox || state.page.selected > 0
 
         conversationsAdapter.hasScheduledConversation = state.scheduledConversationIds
 
@@ -473,6 +482,13 @@ class MainActivity : QkThemedActivity(), MainView {
             it.show()
         }
 
+    override fun applyContentInsets(contentRoot: View) {
+        // DrawerLayout ignores its own padding: pad the content and the drawer panel instead
+        (contentRoot as ViewGroup).getChildAt(0)
+            .applySystemBarInsets(top = true, bottom = true, start = true, end = true, ime = true)
+        binding.drawer.root.applySystemBarInsets(top = true, bottom = true, start = true)
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?) =
         menu?.let {
             menuInflater.inflate(R.menu.main, it)
@@ -481,8 +497,6 @@ class MainActivity : QkThemedActivity(), MainView {
 
     override fun onOptionsItemSelected(item: MenuItem) =
         optionsItemIntent.onNext(item.itemId).let { true }
-
-    override fun onBackPressed() = backPressedSubject.onNext(NavItem.BACK)
 
     override fun drawerToggled(opened: Boolean) {
         if (opened) {
