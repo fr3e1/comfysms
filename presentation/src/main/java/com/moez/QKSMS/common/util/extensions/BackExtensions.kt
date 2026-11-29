@@ -22,6 +22,8 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.addCallback
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.Router
@@ -35,12 +37,14 @@ fun ComponentActivity.addRouterBackCallback(router: Router): OnBackPressedCallba
     val callback = onBackPressedDispatcher.addCallback(this, router.backstackSize > 1) {
         router.handleBack()
     }
-    router.addChangeListener(object : ControllerChangeHandler.ControllerChangeListener {
+    // pop and push are both decided before the transition animates: enable from the post-transition stack size
+    // (a pop of the last-but-one controller leaves one controller, so back must fall through to the system)
+    val listener = object : ControllerChangeHandler.ControllerChangeListener {
         override fun onChangeStarted(
             to: Controller?, from: Controller?, isPush: Boolean,
             container: ViewGroup, handler: ControllerChangeHandler
         ) {
-            // A pop is about to leave the screen: the stack is already one smaller by now
+            callback.isEnabled = router.backstackSize > 1
         }
 
         override fun onChangeCompleted(
@@ -48,6 +52,13 @@ fun ComponentActivity.addRouterBackCallback(router: Router): OnBackPressedCallba
             container: ViewGroup, handler: ControllerChangeHandler
         ) {
             callback.isEnabled = router.backstackSize > 1
+        }
+    }
+    router.addChangeListener(listener)
+    // the router outlives nothing but the activity: drop the listener so it can't leak the callback
+    lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) {
+            router.removeChangeListener(listener)
         }
     })
     return callback
