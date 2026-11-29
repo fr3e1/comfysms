@@ -50,6 +50,8 @@ import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
+import io.reactivex.disposables.CompositeDisposable
+import io.reactivex.rxkotlin.plusAssign
 import io.reactivex.subjects.PublishSubject
 import javax.inject.Inject
 
@@ -84,40 +86,41 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
     private var incomingRevealed = false
     private var outgoingRevealed = false
 
+    /** Everything bound to the current view; cleared when the view is destroyed so a released binding is never used. */
+    private val viewDisposables = CompositeDisposable()
+    private var presenterBound = false
+
     init {
         appComponent.inject(this)
+        retainViewMode = RetainViewMode.RETAIN_DETACH
     }
 
     override fun inflateBinding(inflater: LayoutInflater, container: ViewGroup): ChatStyleControllerBinding =
         ChatStyleControllerBinding.inflate(inflater, container, false)
 
     override fun onViewCreated() {
+        viewDisposables.clear()
         binding.bubbleStyleGroup.setOnCheckedChangeListener { _, checkedId ->
             if (syncingRadios) return@setOnCheckedChangeListener
             styleForRadio(checkedId)?.let(bubbleStyleSelected::onNext)
         }
 
-        binding.incomingColor.clicks()
-            .autoDisposable(scope())
+        viewDisposables += binding.incomingColor.clicks()
             .subscribe {
                 showPalette(R.string.comfy_bubble_color_incoming, BUBBLE_SHADES, prefs.bubbleInColor.get(), true,
                     incomingColorSelected::onNext)
             }
-        binding.outgoingColor.clicks()
-            .autoDisposable(scope())
+        viewDisposables += binding.outgoingColor.clicks()
             .subscribe {
                 showPalette(R.string.comfy_bubble_color_outgoing, BUBBLE_SHADES, prefs.bubbleOutColor.get(), true,
                     outgoingColorSelected::onNext)
             }
-        binding.background.clicks()
-            .autoDisposable(scope())
+        viewDisposables += binding.background.clicks()
             .subscribe { showBackgroundDialog() }
-        binding.timestamps.clicks()
-            .autoDisposable(scope())
+        viewDisposables += binding.timestamps.clicks()
             .subscribe { showTimestampDialog() }
-        binding.avatarsInChat.clicks()
+        viewDisposables += binding.avatarsInChat.clicks()
             .map { !prefs.avatarsInChat.get() }
-            .autoDisposable(scope())
             .subscribe(avatarsInChatToggled::onNext)
 
         binding.previewIncoming.setOnClickListener { revealTimestamp(incoming = true) }
@@ -128,9 +131,8 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
             prefs.bubbleStyle, prefs.bubbleInColor, prefs.bubbleOutColor, prefs.chatBackground,
             prefs.chatBackgroundColor, prefs.chatBackgroundImageVersion, prefs.timestampMode,
             prefs.avatarsInChat, prefs.avatarShape)
-        Observable.merge(watched.map { pref -> pref.asObservable().skip(1).map { Unit } })
+        viewDisposables += Observable.merge(watched.map { pref -> pref.asObservable().skip(1).map { Unit } })
             .mergeWith(colors.themeObservable().skip(1).map { Unit })
-            .autoDisposable(scope())
             .subscribe {
                 binding.previewContainer.beginStyleTransition(motionPolicy)
                 render()
@@ -141,10 +143,18 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     override fun onAttach(view: View) {
         super.onAttach(view)
-        presenter.bindIntents(this)
+        if (!presenterBound) {
+            presenterBound = true
+            presenter.bindIntents(this)
+        }
         setTitle(R.string.comfy_chat_style_title)
         showBackButton(true)
         flushPendingImage()
+    }
+
+    override fun onDestroyView(view: View) {
+        viewDisposables.clear()
+        super.onDestroyView(view)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -188,6 +198,7 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     /** Re-binds the preview card and the setting rows from the current preferences. */
     private fun render() {
+        if (view == null) return
         val theme = colors.theme()
         val context = binding.root.context
         val isRtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -213,6 +224,9 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
             }
         }
         binding.previewAvatar.setColorFilter(theme.textPrimary)
+
+        backgroundRenderer.styleTimestamp(binding.previewTimeIncoming)
+        backgroundRenderer.styleTimestamp(binding.previewTimeOutgoing)
 
         val timestamps = prefs.timestampMode.get()
         binding.previewTimeIncoming.isVisible = when (timestamps) {
