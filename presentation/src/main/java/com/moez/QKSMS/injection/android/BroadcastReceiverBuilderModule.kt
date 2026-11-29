@@ -26,6 +26,7 @@ import dev.octoshrimpy.quik.receiver.BlockThreadReceiver
 import dev.octoshrimpy.quik.receiver.BootReceiver
 import dev.octoshrimpy.quik.receiver.DefaultSmsChangedReceiver
 import dev.octoshrimpy.quik.receiver.DeleteMessagesReceiver
+import dev.octoshrimpy.quik.receiver.ExactAlarmPermissionReceiver
 import dev.octoshrimpy.quik.receiver.MmsReceivedReceiver
 import dev.octoshrimpy.quik.receiver.MmsWapPushReceiver
 import dev.octoshrimpy.quik.receiver.NightModeReceiver
@@ -59,6 +60,10 @@ abstract class BroadcastReceiverBuilderModule {
     @ActivityScope
     @ContributesAndroidInjector
     abstract fun bindDeleteMessagesReceiver(): DeleteMessagesReceiver
+
+    @ActivityScope
+    @ContributesAndroidInjector
+    abstract fun bindExactAlarmPermissionReceiver(): ExactAlarmPermissionReceiver
 
     @ActivityScope
     @ContributesAndroidInjector

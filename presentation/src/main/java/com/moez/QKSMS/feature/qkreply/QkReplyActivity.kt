@@ -165,6 +165,10 @@ class QkReplyActivity : QkThemedActivity(), QkReplyView {
         binding.message.setText(draft)
     }
 
+    override fun applyContentInsets(contentRoot: View) {
+        // floating dialog window: the system already keeps it clear of the bars
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.qkreply, menu)
         return super.onCreateOptionsMenu(menu)

@@ -45,6 +45,7 @@ import dev.octoshrimpy.quik.extensions.isImage
 import dev.octoshrimpy.quik.extensions.isVideo
 import dev.octoshrimpy.quik.extensions.map
 import dev.octoshrimpy.quik.extensions.resourceExists
+import dev.octoshrimpy.quik.manager.setWakeupAlarmWithPolicy
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
 import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.mapper.CursorToMessage
@@ -626,9 +627,7 @@ open class MessageRepositoryImpl @Inject constructor(
 
             // create alarm that will trigger sending the message
             (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
-                .setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, sendTime, getIntentForDelayedSms(message.id)
-                )
+                .setWakeupAlarmWithPolicy(sendTime, getIntentForDelayedSms(message.id))
 
             Timber.v("set ${delayMs}ms delay for message id ${message.id}")
 
