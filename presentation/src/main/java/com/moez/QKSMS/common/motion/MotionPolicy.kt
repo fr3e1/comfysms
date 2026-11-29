@@ -25,13 +25,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class MotionPolicy @Inject constructor(private val context: Context, private val prefs: Preferences) {
+class MotionPolicy private constructor(
+    private val animatorScale: () -> Float,
+    private val animationsPref: () -> Boolean
+) {
+
+    @Inject constructor(context: Context, prefs: Preferences) : this(
+        { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) },
+        { prefs.animations.get() }
+    )
+
+    companion object {
+        /** Framework-free seam for unit tests. */
+        internal fun forTest(animatorScale: () -> Float, animationsPref: () -> Boolean) =
+            MotionPolicy(animatorScale, animationsPref)
+    }
 
     /** Reads Settings.Global.ANIMATOR_DURATION_SCALE (default 1f) on every call, and prefs.animations. */
-    fun enabled(): Boolean {
-        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        return Motion.enabled(scale, prefs.animations.get())
-    }
+    fun enabled(): Boolean = Motion.enabled(animatorScale(), animationsPref())
 
     fun duration(base: Long): Long = Motion.duration(base, enabled())
 

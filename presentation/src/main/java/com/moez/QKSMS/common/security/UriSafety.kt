@@ -25,13 +25,24 @@ import android.net.Uri
 object UriSafety {
 
     /**
-     * True only for a content:// Uri with an authority that does not belong to this app. Rejects file://, other
-     * schemes, missing authorities and our own providers (which could expose private data).
+     * System telephony provider authorities. As default SMS app we can read them, so accepting one from another app
+     * would let it make us read and attach another conversation's data (confused deputy, ADR-024).
+     */
+    val SYSTEM_TELEPHONY_AUTHORITIES: Set<String> =
+        setOf("mms", "sms", "mms-sms", "telephony", "icc", "com.android.providers.telephony")
+
+    /**
+     * True only for a content:// Uri with an authority that does not belong to this app and is not a system
+     * telephony provider. This app can read SMS/MMS as the default SMS app, so accepting e.g. content://mms/part/12
+     * from another app would let it make us attach another conversation's data (confused deputy). Rejects file://,
+     * other schemes, missing authorities and our own providers. A "user@" prefix (cross-user Uris) is ignored.
      */
     fun isSafeIncomingAttachment(scheme: String?, authority: String?, ownAuthorities: Set<String>): Boolean {
         if (scheme == null || !scheme.equals("content", ignoreCase = true)) return false
         if (authority == null) return false
-        return authority.lowercase() !in ownAuthorities.map { it.lowercase() }
+        val host = authority.substringAfterLast('@').lowercase()
+        if (host.isEmpty() || host in SYSTEM_TELEPHONY_AUTHORITIES) return false
+        return host !in ownAuthorities.map { it.lowercase() }
     }
 
 }
