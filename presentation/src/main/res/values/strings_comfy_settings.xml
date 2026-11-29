@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <string name="comfy_settings_theme_source_title">Theme source</string>
+    <string name="comfy_settings_chat_style_title">Chat style</string>
+    <string name="comfy_settings_chat_style_summary">Bubbles, background, timestamps and avatars in chats</string>
+    <string name="comfy_settings_font_title">Font</string>
+    <string name="comfy_settings_avatars_list_title">Avatars in conversation list</string>
+    <string name="comfy_settings_avatar_shape_title">Avatar shape</string>
+    <string name="comfy_settings_enter_title">Enter key</string>
+    <string name="comfy_settings_animations_title">Animations</string>
+    <string name="comfy_settings_animations_summary">Gentle motion inside the app. Turn off to reduce movement</string>
+
+    <string-array name="comfy_theme_sources">
+        <item>Custom colour</item>
+        <item>Dynamic (wallpaper)</item>
+    </string-array>
+    <string-array name="comfy_font_families">
+        <item>Lato</item>
+        <item>System</item>
+        <item>Serif</item>
+        <item>Monospace</item>
+        <item>Condensed</item>
+    </string-array>
+    <string-array name="comfy_avatar_shapes">
+        <item>Circle</item>
+        <item>Rounded square</item>
+    </string-array>
+    <string-array name="comfy_enter_behaviors">
+        <item>Enter adds a new line</item>
+        <item>Enter sends the message</item>
+    </string-array>
+
+    <string name="comfy_about_title">ComfySMS</string>
+    <string name="comfy_about_summary" translatable="false">ComfySMS — based on QUIK and QKSMS (GPL-3.0)</string>
+    <string name="comfy_about_quik_title">QUIK on GitHub</string>
+    <string name="comfy_about_quik_link" translatable="false">https://github.com/quik-sms/quik</string>
+    <string name="comfy_about_qksms_title">QKSMS on GitHub</string>
+    <string name="comfy_about_qksms_link" translatable="false">https://github.com/moezbhatti/qksms</string>
+
+    <string name="comfy_backup_unencrypted_warning">Backups are not encrypted. Anyone who can open the backup file can read your messages, so keep it somewhere private.</string>
+</resources>
