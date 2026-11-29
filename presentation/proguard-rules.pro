@@ -120,3 +120,24 @@
 -keep class androidx.activity.result.** { *; }
 -keep class dev.octoshrimpy.quik.** { *; }
 
+
+# Realm (R8 with proguard-android-optimize): the JNI layer and the generated mediator/proxies are reached by
+# name/reflection, and RealmConfiguration.<clinit> breaks if its classes are optimised.
+-keep class io.realm.annotations.RealmModule
+-keep @io.realm.annotations.RealmModule class *
+-keep class io.realm.internal.Keep
+-keep @io.realm.internal.Keep class * { *; }
+-keep class io.realm.** { *; }
+-keep class * extends io.realm.RealmObject { *; }
+-keep class * implements io.realm.RealmModel { *; }
+-dontwarn io.realm.**
+
+# Conductor 2.1.5 ships no consumer rules: it instantiates controllers and change handlers reflectively
+# (and checks for a default constructor in ControllerChangeHandler.<init>).
+-keepclassmembers class * extends com.bluelinelabs.conductor.Controller {
+    <init>();
+    <init>(android.os.Bundle);
+}
+-keepclassmembers class * extends com.bluelinelabs.conductor.ControllerChangeHandler {
+    <init>();
+}
