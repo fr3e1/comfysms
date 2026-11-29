@@ -1,0 +1,6 @@
+<resources>
+    <style name="AppBaseTheme" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="AppLaunchTheme" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="AppThemeDialog" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="AppTheme.Gallery" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>

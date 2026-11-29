@@ -283,7 +283,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
             FileOutputStream(File(context.cacheDir, fileName)).use { outputStream ->
                 outputStream.write(pduBytes)
             }
-            Timber.v("notify send file $fileName")
+            Timber.v("notify send file $fileName") // log-ok: random cache file name, no content
         } catch (e: Exception) {
             Timber.e(e, "error writing notify send file")
         }
