@@ -141,3 +141,11 @@
 -keepclassmembers class * extends com.bluelinelabs.conductor.ControllerChangeHandler {
     <init>();
 }
+
+# android-smsmms bundles com.google.android.mms.* which also exists on the platform boot classpath (the platform copy
+# wins at runtime). R8 must leave the app copy untouched, otherwise callers are compiled against rewritten members
+# (e.g. NoSuchFieldError $r8$clinit in ContentType at QkTransaction.buildPdu).
+-keep class com.google.android.mms.** { *; }
+-keep class com.android.mms.** { *; }
+-keep class com.klinker.android.** { *; }
+-dontwarn com.google.android.mms.**

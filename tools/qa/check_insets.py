@@ -55,8 +55,28 @@ def intersects(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
-def contains(outer, inner):
-    return outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3]
+def find_overlaps(root, package, bars):
+    """Returns a description for every clickable/text node of `package` that overlaps a bar frame.
+
+    A text-less container node (it has child nodes) is skipped: a full-height drawer panel or a side panel only
+    overlaps the bars with its non-interactive background, and its children are checked on their own. A leaf that
+    is clickable but has no text (an icon button) is still reported.
+    """
+    failures = []
+    for node in root.iter("node"):
+        if node.get("package") != package:
+            continue
+        if not (node.get("clickable") == "true" or node.get("text")):
+            continue
+        m = re.fullmatch(RECT, node.get("bounds", ""))
+        if not m:
+            continue
+        rect = tuple(map(int, m.groups()))
+        is_background_container = not node.get("text") and len(node) > 0
+        for kind, frame in bars:
+            if intersects(rect, frame) and not is_background_container:
+                failures.append(f"{node.get('resource-id') or node.get('class')} {list(rect)} overlaps {kind} {list(frame)}")
+    return failures
 
 
 def main():
@@ -87,23 +107,7 @@ def main():
         print("no system bar frames found in dumpsys window", file=sys.stderr)
         return 2
 
-    failures = []
-    for node in root.iter("node"):
-        if node.get("package") != package:
-            continue
-        if not (node.get("clickable") == "true" or node.get("text")):
-            continue
-        m = re.fullmatch(RECT, node.get("bounds", ""))
-        if not m:
-            continue
-        rect = tuple(map(int, m.groups()))
-        for kind, frame in bars:
-            # a text-less container that spans a whole bar (e.g. the full-height drawer panel) is not content
-            if not node.get("text") and contains(rect, frame):
-                continue
-            if intersects(rect, frame):
-                failures.append(f"{node.get('resource-id') or node.get('class')} {list(rect)} overlaps {kind} {list(frame)}")
-
+    failures = find_overlaps(root, package, bars)
     for line in failures:
         print("OVERLAP", line)
     if failures:
