@@ -65,6 +65,7 @@ import dev.octoshrimpy.quik.extensions.isText
 import dev.octoshrimpy.quik.extensions.joinTo
 import dev.octoshrimpy.quik.extensions.truncateWithEllipses
 import dev.octoshrimpy.quik.feature.compose.BubbleUtils.canGroup
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
 import dev.octoshrimpy.quik.feature.extensions.isEmojiOnly
 import dev.octoshrimpy.quik.model.Conversation
@@ -87,6 +88,7 @@ class MessagesAdapter @Inject constructor(
     subscriptionManager: SubscriptionManagerCompat,
     private val context: Context,
     private val bubbleDrawableFactory: BubbleDrawableFactory,
+    private val chatBackgroundRenderer: ChatBackgroundRenderer,
     private val colors: Colors,
     private val motionPolicy: MotionPolicy,
     private val dateFormatter: DateFormatter,
@@ -388,6 +390,7 @@ class MessagesAdapter @Inject constructor(
         val subscription = subs.find { it.subscriptionId == message.subId }
 
         timestamp.apply {
+            chatBackgroundRenderer.styleTimestamp(this)
             text = dateFormatter.getMessageTimestamp(message.date)
             setVisible(
                 MessageDecorations.showTimestamp(
