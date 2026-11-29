@@ -122,4 +122,15 @@ class ConversationListSpecsTest {
         t.onFirstDraw()
         assertTrue("an early draw must not consume the first real load", t.onDataDelivered(true, 1))
     }
+
+    @Test
+    fun keepValidDropsDeletedRowsWithoutReadingThem() {
+        val rows = listOf("alive", "deleted", "alive2")
+        val read = mutableListOf<String>()
+        val kept = ListDisplay.keepValid(rows) { it != "deleted" }.onEach { read += it }
+        assertEquals(listOf("alive", "alive2"), kept)
+        assertEquals(kept, read)
+        assertTrue(ListDisplay.keepValid(emptyList<String>()) { true }.isEmpty())
+        assertTrue(ListDisplay.keepValid(rows) { false }.isEmpty())
+    }
 }
