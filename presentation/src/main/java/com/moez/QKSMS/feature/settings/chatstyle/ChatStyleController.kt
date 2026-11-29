@@ -88,7 +88,8 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     /** Everything bound to the current view; cleared when the view is destroyed so a released binding is never used. */
     private val viewDisposables = CompositeDisposable()
-    private var presenterBound = false
+    /** True between onViewCreated and onDestroyView; Controller.view is still null while onViewCreated runs. */
+    private var viewReady = false
 
     init {
         appComponent.inject(this)
@@ -100,6 +101,7 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     override fun onViewCreated() {
         viewDisposables.clear()
+        viewReady = true
         binding.bubbleStyleGroup.setOnCheckedChangeListener { _, checkedId ->
             if (syncingRadios) return@setOnCheckedChangeListener
             styleForRadio(checkedId)?.let(bubbleStyleSelected::onNext)
@@ -143,16 +145,15 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     override fun onAttach(view: View) {
         super.onAttach(view)
-        if (!presenterBound) {
-            presenterBound = true
-            presenter.bindIntents(this)
-        }
+        // Presenter subscriptions are scoped to this attach (ended by the lifecycle on detach), so bind on every attach.
+        presenter.bindIntents(this)
         setTitle(R.string.comfy_chat_style_title)
         showBackButton(true)
         flushPendingImage()
     }
 
     override fun onDestroyView(view: View) {
+        viewReady = false
         viewDisposables.clear()
         super.onDestroyView(view)
     }
@@ -198,7 +199,7 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
     /** Re-binds the preview card and the setting rows from the current preferences. */
     private fun render() {
-        if (view == null) return
+        if (!viewReady) return
         val theme = colors.theme()
         val context = binding.root.context
         val isRtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL
