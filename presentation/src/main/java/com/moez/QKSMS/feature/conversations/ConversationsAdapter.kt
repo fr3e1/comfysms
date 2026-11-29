@@ -20,6 +20,8 @@ package dev.octoshrimpy.quik.feature.conversations
 
 import android.content.Context
 import android.graphics.Typeface
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.text.buildSpannedString
@@ -29,6 +31,9 @@ import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkBindingViewHolder
 import dev.octoshrimpy.quik.common.base.QkRealmAdapter
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.animateAppear
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
@@ -36,7 +41,12 @@ import dev.octoshrimpy.quik.common.util.extensions.setTint
 import dev.octoshrimpy.quik.databinding.ConversationListItemBinding
 import dev.octoshrimpy.quik.model.Conversation
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
+import dev.octoshrimpy.quik.util.Preferences
+import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.CompositeDisposable
+import io.reactivex.rxkotlin.plusAssign
+import io.realm.OrderedRealmCollection
+import io.reactivex.Observable
 import javax.inject.Inject
 
 class ConversationsAdapter @Inject constructor(
@@ -44,9 +54,15 @@ class ConversationsAdapter @Inject constructor(
     private val context: Context,
     private val dateFormatter: DateFormatter,
     private val navigator: Navigator,
-    private val phoneNumberUtils: PhoneNumberUtils
+    private val phoneNumberUtils: PhoneNumberUtils,
+    private val prefs: Preferences,
+    private val motionPolicy: MotionPolicy
 ) : QkRealmAdapter<Conversation, QkBindingViewHolder<ConversationListItemBinding>>() {
     private val disposables = CompositeDisposable()
+    private val appearTracker = ListAppearTracker()
+    private var recyclerView: RecyclerView? = null
+    private var shownAvatars = true
+    private var shownShape = Preferences.AVATAR_SHAPE_CIRCLE
 
     var hasScheduledConversation: Set<Long> = emptySet()
         set(value) {
@@ -112,7 +128,12 @@ class ConversationsAdapter @Inject constructor(
 
         holder.itemView.isActivated = isSelected(conversation.id)
 
-        binding.avatars.recipients = conversation.recipients
+        val showAvatar = ListDisplay.showAvatar(prefs.avatarsInList.get())
+        binding.avatars.isVisible = showAvatar
+        if (showAvatar) {
+            binding.avatars.setShape(prefs.avatarShape.get())
+            binding.avatars.recipients = conversation.recipients
+        }
         binding.title.collapseEnabled = conversation.recipients.size > 1
         binding.title.text = buildSpannedString {
             append(conversation.getTitle())
@@ -131,6 +152,58 @@ class ConversationsAdapter @Inject constructor(
 
         binding.pinned.isVisible = conversation.pinned
         binding.unread.setTint(theme)
+
+        // Rows appear once, on the first data load; every other bind (rebind, scroll, update) shows the final state
+        if (appearTracker.shouldAnimate(conversation.id)) {
+            holder.itemView.animateAppear(
+                motionPolicy, Motion.LIST_TRANSLATE_DP, startDelay = motionPolicy.staggerDelay(position)
+            )
+        } else {
+            holder.itemView.showFinalState()
+        }
+    }
+
+    override fun updateData(data: OrderedRealmCollection<Conversation>?) {
+        super.updateData(data)
+
+        if (appearTracker.onDataDelivered(data?.isLoaded == true, data?.size ?: 0)) {
+            // Rows are bound during the next layout pass; close the window right before that frame is drawn
+            val observer = recyclerView?.viewTreeObserver ?: return
+            observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    recyclerView?.viewTreeObserver?.removeOnPreDrawListener(this)
+                    appearTracker.onFirstDraw()
+                    return true
+                }
+            })
+        }
+    }
+
+    private fun View.showFinalState() {
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        scaleX = 1f
+        scaleY = 1f
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        this.recyclerView = recyclerView
+
+        // Avatar visibility/shape are bound per row, so rebind when either preference changes
+        shownAvatars = prefs.avatarsInList.get()
+        shownShape = prefs.avatarShape.get()
+        disposables += Observable
+            .merge(prefs.avatarsInList.asObservable().map { }, prefs.avatarShape.asObservable().map { })
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe {
+                if (shownAvatars != prefs.avatarsInList.get() || shownShape != prefs.avatarShape.get()) {
+                    shownAvatars = prefs.avatarsInList.get()
+                    shownShape = prefs.avatarShape.get()
+                    notifyDataSetChanged()
+                }
+            }
     }
 
     override fun getItemId(position: Int): Long {
@@ -143,6 +216,7 @@ class ConversationsAdapter @Inject constructor(
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
+        this.recyclerView = null
         disposables.clear()
     }
 
