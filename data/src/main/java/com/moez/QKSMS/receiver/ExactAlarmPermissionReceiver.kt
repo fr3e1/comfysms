@@ -22,22 +22,23 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dagger.android.AndroidInjection
-import dev.octoshrimpy.quik.interactor.UpdateScheduledMessageAlarms
+import dev.octoshrimpy.quik.interactor.RearmScheduledMessageAlarms
 import javax.inject.Inject
 
 /**
  * Receives the system broadcast sent when the user grants or revokes the exact alarm permission,
- * and reschedules all pending scheduled-message alarms (as [BootReceiver] does).
+ * and re-arms all pending scheduled-message alarms (re-arm only: sending overdue messages is the boot path).
  */
 class ExactAlarmPermissionReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var updateScheduledMessageAlarms: UpdateScheduledMessageAlarms
+    @Inject lateinit var rearmScheduledMessageAlarms: RearmScheduledMessageAlarms
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") return
         AndroidInjection.inject(this, context)
 
         val result = goAsync()
-        updateScheduledMessageAlarms.execute(Unit) { result.finish() }
+        rearmScheduledMessageAlarms.execute(Unit) { result.finish() }
     }
 
 }

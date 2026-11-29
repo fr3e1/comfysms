@@ -23,6 +23,7 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
@@ -67,8 +68,33 @@ class MmsPartProvider : ContentProvider() {
         selectionArgs: Array<String>?,
         sortOrder: String?
     ): Cursor? {
+        // selection, selectionArgs and sortOrder are deliberately ignored (never forwarded to the system provider)
+        val partId = MmsPartUriParser.partId(uri.pathSegments) ?: return null
+        val columns = MmsPartQuery.columns(projection) ?: return null
         val underlying = getUnderlyingUriFromUri(uri) ?: return null
-        return context?.contentResolver?.query(underlying, projection, selection, selectionArgs, sortOrder)
+        val resolver = context?.contentResolver ?: return null
+
+        var contentType: String? = null
+        resolver.query(underlying, arrayOf(MmsPartQuery.COLUMN_CONTENT_TYPE), null, null, null)?.use {
+            if (!it.moveToFirst()) return null
+            contentType = it.getString(0)
+        } ?: return null
+        val size: Long? = try {
+            resolver.openAssetFileDescriptor(underlying, "r")?.use { it.length.takeIf { len -> len >= 0 } }
+        } catch (e: Exception) {
+            null
+        }
+
+        return MatrixCursor(columns.toTypedArray()).apply {
+            addRow(columns.map {
+                when (it) {
+                    MmsPartQuery.COLUMN_DISPLAY_NAME -> uri.pathSegments[2]
+                    MmsPartQuery.COLUMN_SIZE -> size
+                    MmsPartQuery.COLUMN_ID -> partId.toLong()
+                    else -> contentType
+                }
+            })
+        }
     }
 
     override fun getType(uri: Uri): String? {
