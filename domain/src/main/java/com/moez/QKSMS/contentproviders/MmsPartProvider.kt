@@ -88,7 +88,7 @@ class MmsPartProvider : ContentProvider() {
         return MatrixCursor(columns.toTypedArray()).apply {
             addRow(columns.map {
                 when (it) {
-                    MmsPartQuery.COLUMN_DISPLAY_NAME -> uri.pathSegments[2]
+                    MmsPartQuery.COLUMN_DISPLAY_NAME -> MmsPartQuery.displayName(uri.pathSegments[2])
                     MmsPartQuery.COLUMN_SIZE -> size
                     MmsPartQuery.COLUMN_ID -> partId.toLong()
                     else -> contentType

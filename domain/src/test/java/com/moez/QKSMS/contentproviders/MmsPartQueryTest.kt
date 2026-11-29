@@ -44,4 +44,14 @@ class MmsPartQueryTest {
         assertNull(MmsPartQuery.columns(arrayOf("_display_name,_data")))
         assertNull(MmsPartQuery.columns(arrayOf("_ID")))
     }
+
+    @Test
+    fun displayNameIsASingleSafeSegment() {
+        assertEquals("x", MmsPartQuery.displayName("../x"))
+        assertEquals("b", MmsPartQuery.displayName("a/b"))       // decoded form of a%2Fb
+        assertEquals("x", MmsPartQuery.displayName("..\\x"))
+        assertEquals("photo.jpg", MmsPartQuery.displayName("photo.jpg"))
+        assertEquals("%2e%2e", MmsPartQuery.displayName("%2e%2e")) // literal text, not a path component
+        assertEquals(36, MmsPartQuery.displayName("..").length)    // UUID fallback
+    }
 }
