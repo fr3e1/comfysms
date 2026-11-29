@@ -46,6 +46,11 @@ class FindOverlapsTest(unittest.TestCase):
         xml = f'<hierarchy><node package="{PKG}" clickable="true" text="" bounds="[0,0][200,200]"/></hierarchy>'
         self.assertEqual(1, len(overlaps(xml)))
 
+    def test_clickable_icon_only_row_under_bar_fails(self):
+        xml = (f'<hierarchy><node package="{PKG}" clickable="true" text="" bounds="[0,0][1080,200]">'
+               f'<node package="{PKG}" clickable="false" text="" bounds="[0,0][100,100]"/></node></hierarchy>')
+        self.assertEqual(1, len(overlaps(xml)))
+
     def test_text_under_bar_fails_and_other_package_ignored(self):
         xml = (f'<hierarchy><node package="{PKG}" text="Title" bounds="[10,10][300,100]"/>'
                f'<node package="other" text="x" bounds="[0,0][5,5]"/></hierarchy>')
