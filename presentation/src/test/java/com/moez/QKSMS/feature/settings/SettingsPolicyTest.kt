@@ -68,4 +68,13 @@ class SettingsPolicyTest {
     @Test fun optionLabelEmptyListIsEmpty() {
         assertEquals("", SettingsPolicy.optionLabel(emptyList(), 0))
     }
+
+    @Test fun backupLocationShowsFolderName() {
+        assertEquals("Backups", SettingsPolicy.backupLocationSummary("Backups", "Set folder"))
+    }
+
+    @Test fun backupLocationFallsBackWhenUnsetOrBlank() {
+        assertEquals("Set folder", SettingsPolicy.backupLocationSummary(null, "Set folder"))
+        assertEquals("Set folder", SettingsPolicy.backupLocationSummary("  ", "Set folder"))
+    }
 }
