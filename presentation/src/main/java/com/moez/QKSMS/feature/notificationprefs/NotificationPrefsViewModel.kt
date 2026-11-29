@@ -26,6 +26,7 @@ import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.base.QkViewModel
+import dev.octoshrimpy.quik.common.notification.LedPolicy
 import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.util.Preferences
@@ -48,6 +49,7 @@ class NotificationPrefsViewModel @Inject constructor(
     private val wake = prefs.wakeScreen(threadId)
     private val vibration = prefs.vibration(threadId)
     private val ringtone = prefs.ringtone(threadId)
+    private val led = prefs.ledColor(threadId)
 
     init {
         disposables += Flowable.just(threadId)
@@ -93,6 +95,9 @@ class NotificationPrefsViewModel @Inject constructor(
                 }
                 .subscribe { title -> newState { copy(ringtoneName = title) } }
 
+        disposables += led.asObservable()
+                .subscribe { color -> newState { copy(ledColor = color) } }
+
         disposables += prefs.qkreply.asObservable()
                 .subscribe { enabled -> newState { copy(qkReplyEnabled = enabled) } }
 
@@ -123,6 +128,8 @@ class NotificationPrefsViewModel @Inject constructor(
                             ringtone.get().takeIf { it.isNotEmpty() }?.let(Uri::parse)
                         )
 
+                        R.id.led -> view.showLedDialog(LedPolicy.paletteIndex(led.get()))
+
                         R.id.action1 -> view.showActionDialog(prefs.notifAction1.get())
 
                         R.id.action2 -> view.showActionDialog(prefs.notifAction2.get())
@@ -142,6 +149,10 @@ class NotificationPrefsViewModel @Inject constructor(
         view.ringtoneSelectedIntent
                 .autoDisposable(view.scope())
                 .subscribe { ringtone -> this.ringtone.set(ringtone) }
+
+        view.ledSelectedIntent
+                .autoDisposable(view.scope())
+                .subscribe { index -> LedPolicy.colorAt(index)?.let { led.set(it) } }
 
         view.actionsSelectedIntent
                 .withLatestFrom(view.preferenceClickIntent) { action, preference ->
