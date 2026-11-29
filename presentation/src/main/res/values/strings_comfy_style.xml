@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <string name="comfy_chat_style_title">Chat style</string>
+
+    <string name="comfy_chat_style_category_bubbles">Bubbles</string>
+    <string name="comfy_chat_style_category_background">Background</string>
+    <string name="comfy_chat_style_category_messages">Messages</string>
+
+    <string name="comfy_chat_style_preview_incoming">Hey, are we still on for tonight?</string>
+    <string name="comfy_chat_style_preview_outgoing">Yes, see you at eight.</string>
+    <string name="comfy_chat_style_preview_time">Today 18:30</string>
+
+    <string name="comfy_bubble_style_rounded">Rounded</string>
+    <string name="comfy_bubble_style_modern">Modern</string>
+    <string name="comfy_bubble_style_square">Square</string>
+    <string name="comfy_bubble_style_pill">Pill</string>
+
+    <string name="comfy_bubble_color_incoming">Incoming bubble colour</string>
+    <string name="comfy_bubble_color_outgoing">Outgoing bubble colour</string>
+    <string name="comfy_bubble_color_auto">Auto</string>
+    <string name="comfy_bubble_color_custom">Custom</string>
+    <string name="comfy_color_swatch_description">Colour %1$s</string>
+
+    <string name="comfy_chat_bg_title">Chat background</string>
+    <string name="comfy_chat_bg_none">None</string>
+    <string name="comfy_chat_bg_solid">Solid colour</string>
+    <string name="comfy_chat_bg_gradient">Gradient</string>
+    <string name="comfy_chat_bg_image">Image…</string>
+    <string name="comfy_chat_bg_remove_image">Remove image</string>
+    <string name="comfy_chat_bg_pick_title">Choose an image</string>
+    <string name="comfy_chat_bg_no_picker">No app available to pick an image</string>
+    <string name="comfy_chat_bg_error_unsafe_uri">This image cannot be used</string>
+    <string name="comfy_chat_bg_error_too_large">The image is too large (20 MB maximum)</string>
+    <string name="comfy_chat_bg_error_unreadable">The image could not be read</string>
+    <string name="comfy_chat_bg_error_bad_dimensions">The image dimensions are not supported</string>
+    <string name="comfy_chat_bg_error_io">The image could not be saved</string>
+
+    <string name="comfy_chat_timestamps_title">Timestamps</string>
+    <string name="comfy_chat_timestamps_grouped">Grouped</string>
+    <string name="comfy_chat_timestamps_always">Always</string>
+    <string name="comfy_chat_timestamps_tap">On tap</string>
+
+    <string name="comfy_chat_avatars_title">Avatars in chat</string>
+</resources>
