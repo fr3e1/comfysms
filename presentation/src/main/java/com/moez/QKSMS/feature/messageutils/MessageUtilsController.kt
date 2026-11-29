@@ -16,6 +16,7 @@ import dev.octoshrimpy.quik.feature.settings.autodelete.AutoDeleteDialog
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Observable
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import io.reactivex.Single
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
@@ -31,6 +32,7 @@ class MessageUtilsController : QkController<MessageUtilsControllerBinding, Messa
         MessageUtilsControllerBinding.inflate(inflater, container, false)
 
     @Inject lateinit var context: Context
+    @Inject lateinit var motionPolicy: MotionPolicy
     @Inject override lateinit var presenter: MessageUtilsPresenter
     private val autoDeleteDialog: AutoDeleteDialog by lazy {
         AutoDeleteDialog(activity!!, autoDeleteSubject::onNext)
@@ -47,9 +49,9 @@ class MessageUtilsController : QkController<MessageUtilsControllerBinding, Messa
 
     override fun onViewCreated() {
         super.onViewCreated()
-        binding.root.postDelayed({
-            binding.parent.animateLayoutChanges = true
-        }, 100)
+        // layout changes animate only while animations are on; set after the first layout so the initial one doesn't
+        if (motionPolicy.enabled())
+            binding.root.postDelayed({ binding.parent.animateLayoutChanges = true }, 100)
     }
 
     override fun onAttach(view: View) {
@@ -73,14 +75,17 @@ class MessageUtilsController : QkController<MessageUtilsControllerBinding, Messa
             is MessageRepository.DeduplicationProgress.Running -> {
                 deduplicationProgress.isVisible = true
                 deduplicationProgress.max = state.deduplicationProgress.max
-                progressAnimator
-                    .apply {
-                        setIntValues(
-                            deduplicationProgress.progress,
-                            state.deduplicationProgress.progress
-                        )
-                    }
-                    .start()
+                if (motionPolicy.enabled())
+                    progressAnimator
+                        .apply {
+                            setIntValues(
+                                deduplicationProgress.progress,
+                                state.deduplicationProgress.progress
+                            )
+                        }
+                        .start()
+                else
+                    deduplicationProgress.progress = state.deduplicationProgress.progress
                 deduplicationProgress.isIndeterminate =
                     state.deduplicationProgress.indeterminate
             }
