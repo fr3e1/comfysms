@@ -62,15 +62,21 @@ class ConversationsAdapter @Inject constructor(
     private val disposables = CompositeDisposable()
     private val appearTracker = ListAppearTracker()
     private var recyclerView: RecyclerView? = null
-    private var defaultItemAnimator: RecyclerView.ItemAnimator? = null
+    private var durationsCaptured = false
+    private var defaultDurations = ItemDurations(0L, 0L, 0L, 0L)
     private var shownAvatars = true
     private var shownShape = Preferences.AVATAR_SHAPE_CIRCLE
 
     var hasScheduledConversation: Set<Long> = emptySet()
         set(value) {
             if (field == value) return
+            val changed = ListDisplay.changedIds(field, value)
             field = value
-            notifyDataSetChanged()
+            // Rebind only the rows whose scheduled badge flipped instead of invalidating everything
+            val rows = data ?: return
+            for (position in 0 until rows.size) {
+                if (rows[position]?.id in changed) notifyItemChanged(position)
+            }
         }
 
     init {
@@ -158,19 +164,25 @@ class ConversationsAdapter @Inject constructor(
 
         // Rows appear once, on the first data load; every other bind (rebind, scroll, update) shows the final state
         if (appearTracker.shouldAnimate(conversation.id)) {
-            holder.itemView.animateAppear(
+            binding.content.animateAppear(
                 motionPolicy, Motion.LIST_TRANSLATE_DP, startDelay = motionPolicy.staggerDelay(position)
             )
         } else {
-            holder.itemView.showFinalState()
+            binding.content.showFinalState()
         }
     }
 
-    /** Reduce motion (system scale 0 or the in-app toggle): no item animator at all, changes apply instantly. */
+    /**
+     * Reduce motion (system scale 0 or the in-app toggle): every item animation gets duration 0. The animator itself
+     * is never swapped (setItemAnimator mid-layout can corrupt the recycler's scrap state), only its durations.
+     */
     private fun applyItemAnimator() {
-        val rv = recyclerView ?: return
-        val wanted = if (motionPolicy.enabled()) defaultItemAnimator else null
-        if (rv.itemAnimator !== wanted) rv.itemAnimator = wanted
+        val animator = recyclerView?.itemAnimator ?: return
+        val on = motionPolicy.enabled()
+        animator.addDuration = if (on) defaultDurations.add else 0L
+        animator.removeDuration = if (on) defaultDurations.remove else 0L
+        animator.moveDuration = if (on) defaultDurations.move else 0L
+        animator.changeDuration = if (on) defaultDurations.change else 0L
     }
 
     override fun updateData(data: OrderedRealmCollection<Conversation>?) {
@@ -201,8 +213,20 @@ class ConversationsAdapter @Inject constructor(
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         this.recyclerView = recyclerView
-        defaultItemAnimator = recyclerView.itemAnimator
-        (defaultItemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        // The RecyclerView's own add/remove animations fight our first-load appear animation (they reset the same
+        // view properties, leaving rows at alpha 0), so they are suppressed while that window is open.
+        // Installed here, before the first layout; never swapped while laying out.
+        if (recyclerView.itemAnimator !is ListItemAnimator) {
+            recyclerView.itemAnimator = ListItemAnimator { appearTracker.isOpen || !motionPolicy.enabled() }
+        }
+        recyclerView.itemAnimator?.let {
+            // Remember the library defaults once; a re-attach must not capture our zeroed values
+            if (!durationsCaptured) {
+                defaultDurations = ItemDurations(it.addDuration, it.removeDuration, it.moveDuration, it.changeDuration)
+                durationsCaptured = true
+            }
+        }
+        (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         applyItemAnimator()
 
         // Avatar visibility/shape are bound per row, so rebind when either preference changes
@@ -231,9 +255,9 @@ class ConversationsAdapter @Inject constructor(
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
         this.recyclerView = null
-        defaultItemAnimator = null
         disposables.clear()
     }
 
-
 }
+
+private data class ItemDurations(val add: Long, val remove: Long, val move: Long, val change: Long)

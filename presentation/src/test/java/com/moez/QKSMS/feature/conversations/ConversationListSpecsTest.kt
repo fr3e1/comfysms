@@ -133,4 +133,13 @@ class ConversationListSpecsTest {
         assertTrue(ListDisplay.keepValid(emptyList<String>()) { true }.isEmpty())
         assertTrue(ListDisplay.keepValid(rows) { false }.isEmpty())
     }
+
+    @Test
+    fun changedIdsIsTheSymmetricDifference() {
+        assertEquals(emptySet<Long>(), ListDisplay.changedIds(emptySet(), emptySet()))
+        assertEquals(setOf(11L), ListDisplay.changedIds(emptySet(), setOf(11L)))
+        assertEquals(setOf(11L), ListDisplay.changedIds(setOf(11L), emptySet()))
+        assertEquals(setOf(1L, 3L), ListDisplay.changedIds(setOf(1L, 2L), setOf(2L, 3L)))
+        assertEquals(emptySet<Long>(), ListDisplay.changedIds(setOf(5L), setOf(5L)))
+    }
 }
