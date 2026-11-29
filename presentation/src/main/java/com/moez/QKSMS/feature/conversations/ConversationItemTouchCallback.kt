@@ -56,8 +56,8 @@ class ConversationItemTouchCallback @Inject constructor(
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cornerRadius = 12.dpToPx(context).toFloat()
-    private var accentColor = 0
-    private var restingColor: Int? = null
+    @Volatile private var accentColor = 0
+    @Volatile private var restingColor: Int? = null
     private var rightAction = 0
     private var swipeRightIcon: Bitmap? = null
     private var leftAction = 0
@@ -67,7 +67,10 @@ class ConversationItemTouchCallback @Inject constructor(
 
     init {
         disposables += colors.themeObservable()
-                .doOnNext { theme -> accentColor = theme.theme }
+                .doOnNext { theme ->
+                    accentColor = theme.theme
+                    restingColor = null // re-resolved from the view context on the next draw
+                }
                 .subscribeOn(Schedulers.io())
                 .subscribe()
 

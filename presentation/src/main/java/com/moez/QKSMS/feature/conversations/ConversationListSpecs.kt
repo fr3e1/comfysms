@@ -78,6 +78,9 @@ object SwipeVisuals {
 object ListDisplay {
     const val ROUNDED_SQUARE_CORNER_DP = 12f
 
+    /** Drops entries that are no longer valid (e.g. Realm rows deleted by a sync) so they are never read. */
+    fun <T> keepValid(items: List<T>, isValid: (T) -> Boolean): List<T> = items.filter(isValid)
+
     fun showAvatar(avatarsInList: Boolean): Boolean = avatarsInList
 
     /** Corner radius in dp for the avatar shape, or null for a circle (also for unknown values). */

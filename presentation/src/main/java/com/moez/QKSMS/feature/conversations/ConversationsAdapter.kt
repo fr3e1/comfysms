@@ -27,6 +27,7 @@ import android.view.ViewGroup
 import androidx.core.text.buildSpannedString
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkBindingViewHolder
@@ -61,6 +62,7 @@ class ConversationsAdapter @Inject constructor(
     private val disposables = CompositeDisposable()
     private val appearTracker = ListAppearTracker()
     private var recyclerView: RecyclerView? = null
+    private var defaultItemAnimator: RecyclerView.ItemAnimator? = null
     private var shownAvatars = true
     private var shownShape = Preferences.AVATAR_SHAPE_CIRCLE
 
@@ -131,8 +133,9 @@ class ConversationsAdapter @Inject constructor(
         val showAvatar = ListDisplay.showAvatar(prefs.avatarsInList.get())
         binding.avatars.isVisible = showAvatar
         if (showAvatar) {
-            binding.avatars.setShape(prefs.avatarShape.get())
+            // Recipients first: a recycled view still holds the previous (possibly deleted) rows
             binding.avatars.recipients = conversation.recipients
+            binding.avatars.setShape(prefs.avatarShape.get())
         }
         binding.title.collapseEnabled = conversation.recipients.size > 1
         binding.title.text = buildSpannedString {
@@ -163,8 +166,16 @@ class ConversationsAdapter @Inject constructor(
         }
     }
 
+    /** Reduce motion (system scale 0 or the in-app toggle): no item animator at all, changes apply instantly. */
+    private fun applyItemAnimator() {
+        val rv = recyclerView ?: return
+        val wanted = if (motionPolicy.enabled()) defaultItemAnimator else null
+        if (rv.itemAnimator !== wanted) rv.itemAnimator = wanted
+    }
+
     override fun updateData(data: OrderedRealmCollection<Conversation>?) {
         super.updateData(data)
+        applyItemAnimator()
 
         if (appearTracker.onDataDelivered(data?.isLoaded == true, data?.size ?: 0)) {
             // Rows are bound during the next layout pass; close the window right before that frame is drawn
@@ -190,6 +201,9 @@ class ConversationsAdapter @Inject constructor(
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         this.recyclerView = recyclerView
+        defaultItemAnimator = recyclerView.itemAnimator
+        (defaultItemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        applyItemAnimator()
 
         // Avatar visibility/shape are bound per row, so rebind when either preference changes
         shownAvatars = prefs.avatarsInList.get()
@@ -217,6 +231,7 @@ class ConversationsAdapter @Inject constructor(
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
         this.recyclerView = null
+        defaultItemAnimator = null
         disposables.clear()
     }
 
