@@ -138,6 +138,7 @@ class ThemePickerController(
 
         binding.hsvPicker.hex.setText(Integer.toHexString(state.newColor).takeLast(6))
 
+        (binding.hsvPicker.root as ViewGroup).beginStyleTransition(motionPolicy)
         binding.hsvPicker.applyGroup.setVisible(state.applyThemeVisible)
         binding.hsvPicker.apply.setBackgroundTint(state.newColor)
         binding.hsvPicker.apply.setTextColor(state.newTextColor)
