@@ -42,6 +42,10 @@ object EnterKeyPolicy {
         }
     }
 
+    /** Ordered (start, end) of a selection; the cursor may be before the anchor (backward selection) or unset (-1). */
+    fun selectionRange(selectionStart: Int, selectionEnd: Int): Pair<Int, Int> =
+        Pair(minOf(selectionStart, selectionEnd).coerceAtLeast(0), maxOf(selectionStart, selectionEnd).coerceAtLeast(0))
+
     /** ENTER_SEND && actionId == IME_ACTION_SEND -> SEND, else PASS. */
     fun onEditorAction(enterBehavior: Int, actionId: Int): Action =
         if (enterBehavior == Preferences.ENTER_SEND && actionId == IME_ACTION_SEND) Action.SEND else Action.PASS
