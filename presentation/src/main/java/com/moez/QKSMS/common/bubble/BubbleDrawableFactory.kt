@@ -24,7 +24,9 @@ import android.graphics.drawable.Drawable
 import androidx.annotation.ColorInt
 import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
+import com.google.android.material.shape.RelativeCornerSize
 import com.google.android.material.shape.ShapeAppearanceModel
+import dev.octoshrimpy.quik.util.Preferences
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,12 +43,18 @@ class BubbleDrawableFactory @Inject constructor(private val context: Context) {
         val bottomRight = (if (isRtl) radii.bottomStart else radii.bottomEnd) * density
         val bottomLeft = (if (isRtl) radii.bottomEnd else radii.bottomStart) * density
 
-        val shape = ShapeAppearanceModel.builder()
-            .setTopLeftCorner(CornerFamily.ROUNDED, topLeft)
-            .setTopRightCorner(CornerFamily.ROUNDED, topRight)
-            .setBottomRightCorner(CornerFamily.ROUNDED, bottomRight)
-            .setBottomLeftCorner(CornerFamily.ROUNDED, bottomLeft)
-            .build()
+        val builder = ShapeAppearanceModel.builder()
+        if (style == Preferences.BUBBLE_STYLE_PILL) {
+            // half the height, so one-line bubbles are not pinched
+            builder.setAllCorners(CornerFamily.ROUNDED, 0f).setAllCornerSizes(RelativeCornerSize(0.5f))
+        } else {
+            builder
+                .setTopLeftCorner(CornerFamily.ROUNDED, topLeft)
+                .setTopRightCorner(CornerFamily.ROUNDED, topRight)
+                .setBottomRightCorner(CornerFamily.ROUNDED, bottomRight)
+                .setBottomLeftCorner(CornerFamily.ROUNDED, bottomLeft)
+        }
+        val shape = builder.build()
 
         return MaterialShapeDrawable(shape).apply { fillColor = ColorStateList.valueOf(fill) }
     }

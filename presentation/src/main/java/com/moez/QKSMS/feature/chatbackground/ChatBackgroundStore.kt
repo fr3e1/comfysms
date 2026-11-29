@@ -39,6 +39,26 @@ import javax.inject.Singleton
 
 enum class ChatBackgroundImportError { UNSAFE_URI, TOO_LARGE, UNREADABLE, BAD_DIMENSIONS, IO }
 
+/** Thrown inside an import to stop with a specific [error]. */
+class ChatBackgroundImportFailure(val error: ChatBackgroundImportError) : Exception()
+
+/** Maps anything an import can throw to an error code, so a bad file never crashes the caller. Pure, JVM-testable. */
+object ChatBackgroundImportGuard {
+    fun run(block: () -> ChatBackgroundImportError?): ChatBackgroundImportError? = try {
+        block()
+    } catch (failure: ChatBackgroundImportFailure) {
+        failure.error
+    } catch (e: IOException) {
+        ChatBackgroundImportError.IO
+    } catch (e: SecurityException) {
+        ChatBackgroundImportError.UNREADABLE
+    } catch (e: OutOfMemoryError) {
+        ChatBackgroundImportError.TOO_LARGE
+    } catch (e: Exception) {
+        ChatBackgroundImportError.UNREADABLE
+    }
+}
+
 /**
  * Imports a user-picked image as the chat wallpaper. The picked Uri is only read during [importImage]: it is never
  * stored or logged, and the result is a re-encoded JPEG in app-private storage.
@@ -48,8 +68,6 @@ class ChatBackgroundStore @Inject constructor(
     private val context: Context,
     private val prefs: Preferences
 ) {
-
-    private class ImportFailure(val error: ChatBackgroundImportError) : Exception()
 
     private val directory: File get() = File(context.filesDir, "chat_background")
 
@@ -62,41 +80,36 @@ class ChatBackgroundStore @Inject constructor(
         var input: File? = null
         var output: File? = null
         return try {
-            checkSize(uri)
-            input = File.createTempFile("chat_bg_", ".tmp", context.cacheDir)
-            copyCapped(uri, input)
+            ChatBackgroundImportGuard.run {
+                checkSize(uri)
+                val temp = File.createTempFile("chat_bg_", ".tmp", context.cacheDir)
+                input = temp
+                copyCapped(uri, temp)
 
-            val bitmap = decode(input)
-            try {
-                directory.mkdirs()
-                output = File(directory, "global.jpg.tmp")
-                FileOutputStream(output).use { out ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ChatBackgroundImagePolicy.JPEG_QUALITY, out)) {
-                        throw ImportFailure(ChatBackgroundImportError.IO)
+                val bitmap = decode(temp)
+                val tempOutput = File(directory, "global.jpg.tmp")
+                try {
+                    directory.mkdirs()
+                    output = tempOutput
+                    FileOutputStream(tempOutput).use { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ChatBackgroundImagePolicy.JPEG_QUALITY, out)) {
+                            throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
+                        }
                     }
+                } finally {
+                    bitmap.recycle()
                 }
-            } finally {
-                bitmap.recycle()
-            }
 
-            val target = imageFile()
-            if (!output.renameTo(target)) {
-                target.delete()
-                if (!output.renameTo(target)) throw ImportFailure(ChatBackgroundImportError.IO)
-            }
+                val target = imageFile()
+                if (!tempOutput.renameTo(target)) {
+                    target.delete()
+                    if (!tempOutput.renameTo(target)) throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
+                }
 
-            prefs.chatBackgroundImageVersion.set(System.currentTimeMillis())
-            prefs.chatBackground.set(Preferences.CHAT_BG_IMAGE)
-            null
-        } catch (failure: ImportFailure) {
-            failure.error
-        } catch (e: IOException) {
-            Timber.w("chat background import failed: ${e.javaClass.simpleName}") // log-ok: class only, no uri
-            ChatBackgroundImportError.IO
-        } catch (e: SecurityException) {
-            ChatBackgroundImportError.UNREADABLE
-        } catch (e: OutOfMemoryError) {
-            ChatBackgroundImportError.TOO_LARGE
+                prefs.chatBackgroundImageVersion.set(System.currentTimeMillis())
+                prefs.chatBackground.set(Preferences.CHAT_BG_IMAGE)
+                null
+            }
         } finally {
             input?.delete()
             output?.delete()
@@ -118,13 +131,13 @@ class ChatBackgroundStore @Inject constructor(
                 if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) cursor.getLong(column) else null
             }
 
-        if (size != null && size <= 0) throw ImportFailure(ChatBackgroundImportError.UNREADABLE)
-        if (!ChatBackgroundImagePolicy.acceptSize(size)) throw ImportFailure(ChatBackgroundImportError.TOO_LARGE)
+        if (size != null && size <= 0) throw ChatBackgroundImportFailure(ChatBackgroundImportError.UNREADABLE)
+        if (!ChatBackgroundImagePolicy.acceptSize(size)) throw ChatBackgroundImportFailure(ChatBackgroundImportError.TOO_LARGE)
     }
 
     private fun copyCapped(uri: Uri, destination: File) {
         val source = context.contentResolver.openInputStream(uri)
-            ?: throw ImportFailure(ChatBackgroundImportError.UNREADABLE)
+            ?: throw ChatBackgroundImportFailure(ChatBackgroundImportError.UNREADABLE)
         source.use { stream ->
             FileOutputStream(destination).use { out ->
                 val buffer = ByteArray(16 * 1024)
@@ -134,7 +147,7 @@ class ChatBackgroundStore @Inject constructor(
                     if (read < 0) break
                     total += read
                     if (total > ChatBackgroundImagePolicy.MAX_INPUT_BYTES) {
-                        throw ImportFailure(ChatBackgroundImportError.TOO_LARGE)
+                        throw ChatBackgroundImportFailure(ChatBackgroundImportError.TOO_LARGE)
                     }
                     out.write(buffer, 0, read)
                 }
@@ -145,16 +158,16 @@ class ChatBackgroundStore @Inject constructor(
     private fun decode(file: File): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ImportFailure(ChatBackgroundImportError.UNREADABLE)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ChatBackgroundImportFailure(ChatBackgroundImportError.UNREADABLE)
         if (!ChatBackgroundImagePolicy.acceptDimensions(bounds.outWidth, bounds.outHeight)) {
-            throw ImportFailure(ChatBackgroundImportError.BAD_DIMENSIONS)
+            throw ChatBackgroundImportFailure(ChatBackgroundImportError.BAD_DIMENSIONS)
         }
 
         val options = BitmapFactory.Options().apply {
             inSampleSize = ChatBackgroundImagePolicy.inSampleSize(bounds.outWidth, bounds.outHeight)
         }
         val decoded = BitmapFactory.decodeFile(file.path, options)
-            ?: throw ImportFailure(ChatBackgroundImportError.UNREADABLE)
+            ?: throw ChatBackgroundImportFailure(ChatBackgroundImportError.UNREADABLE)
 
         val oriented = rotateUpright(decoded, file)
         val (width, height) = ChatBackgroundImagePolicy.targetSize(oriented.width, oriented.height)
