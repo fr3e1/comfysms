@@ -84,6 +84,39 @@ class Preferences @Inject constructor(
         const val MESSAGE_LINK_HANDLING_BLOCK = 0
         const val MESSAGE_LINK_HANDLING_ALLOW = 1
         const val MESSAGE_LINK_HANDLING_ASK = 2
+
+        const val THEME_SOURCE_CUSTOM = 0
+        const val THEME_SOURCE_DYNAMIC = 1
+
+        const val BUBBLE_STYLE_ROUNDED = 0   // QUIK look (default)
+        const val BUBBLE_STYLE_MODERN = 1    // Google Messages-like
+        const val BUBBLE_STYLE_SQUARE = 2
+        const val BUBBLE_STYLE_PILL = 3
+
+        const val FONT_LATO = 0
+        const val FONT_SYSTEM = 1
+        const val FONT_SERIF = 2
+        const val FONT_MONO = 3
+        const val FONT_CONDENSED = 4
+
+        const val CHAT_BG_NONE = 0
+        const val CHAT_BG_SOLID = 1
+        const val CHAT_BG_GRADIENT = 2
+        const val CHAT_BG_IMAGE = 3
+
+        const val ENTER_NEWLINE = 0
+        const val ENTER_SEND = 1
+
+        const val TIMESTAMP_GROUPED = 0
+        const val TIMESTAMP_ALWAYS = 1
+        const val TIMESTAMP_TAP = 2
+
+        const val AVATAR_SHAPE_CIRCLE = 0
+        const val AVATAR_SHAPE_ROUNDED_SQUARE = 1
+
+        const val COLOR_AUTO = 0                    // bubble colour sentinel: "use the theme default"
+        const val LED_OFF = 0
+        const val LED_DEFAULT = 0xFFFFFFFF.toInt()  // white, as upstream setLights(Color.WHITE, ...)
     }
 
     // Internal
@@ -139,6 +172,22 @@ class Preferences @Inject constructor(
 
     val autoDeduplicate = rxPrefs.getBoolean("autoDeduplicateMessages", false)
 
+    val themeSource = rxPrefs.getInteger("themeSource",
+        if (Build.VERSION.SDK_INT >= 31) THEME_SOURCE_DYNAMIC else THEME_SOURCE_CUSTOM)
+    val bubbleStyle = rxPrefs.getInteger("bubbleStyle", BUBBLE_STYLE_ROUNDED)
+    val bubbleInColor = rxPrefs.getInteger("bubbleInColor", COLOR_AUTO)
+    val bubbleOutColor = rxPrefs.getInteger("bubbleOutColor", COLOR_AUTO)
+    val fontFamily = rxPrefs.getInteger("fontFamily", FONT_LATO)
+    val chatBackground = rxPrefs.getInteger("chatBackground", CHAT_BG_NONE)
+    val chatBackgroundColor = rxPrefs.getInteger("chatBackgroundColor", 0xFFECEFF1.toInt())
+    val chatBackgroundImageVersion = rxPrefs.getLong("chatBackgroundImageVersion", 0L)
+    val enterBehavior = rxPrefs.getInteger("enterBehavior", ENTER_NEWLINE)
+    val timestampMode = rxPrefs.getInteger("timestampMode", TIMESTAMP_GROUPED)
+    val avatarsInChat = rxPrefs.getBoolean("avatarsInChat", true)
+    val avatarsInList = rxPrefs.getBoolean("avatarsInList", true)
+    val avatarShape = rxPrefs.getInteger("avatarShape", AVATAR_SHAPE_CIRCLE)
+    val animations = rxPrefs.getBoolean("animations", true)
+
     init {
         // Migrate from old night mode preference to new one, now that we support android Q night mode
         val nightModeSummary = rxPrefs.getInteger("nightModeSummary")
@@ -150,6 +199,11 @@ class Preferences @Inject constructor(
                 else -> NIGHT_MODE_OFF
             })
             nightModeSummary.delete()
+        }
+
+        // Migrate the legacy "system font" switch to the font family choice
+        if (!rxPrefs.getInteger("fontFamily").isSet) {
+            fontFamily.set(PreferenceMigrations.fontFamilyFromLegacy(systemFont.get()))
         }
     }
 
@@ -222,6 +276,15 @@ class Preferences @Inject constructor(
         return when (threadId) {
             0L -> default
             else -> rxPrefs.getString("ringtone_$threadId", default.get())
+        }
+    }
+
+    fun ledColor(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("ledColor", LED_DEFAULT)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("ledColor_$threadId", default.get())
         }
     }
 }
