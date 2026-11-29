@@ -21,7 +21,6 @@
     android:id="@+id/contentView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:animateLayoutChanges="true"
     android:background="?android:attr/windowBackground"
     android:orientation="vertical">
 
@@ -30,6 +29,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/selectableItemBackground"
+        android:contentDescription="@string/comfy_theme_dynamic"
         android:gravity="center_vertical"
         android:minHeight="64dp"
         android:orientation="horizontal"
