@@ -29,6 +29,7 @@ import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.QkChangeHandler
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.base.QkController
 import dev.octoshrimpy.quik.common.util.extensions.scrapViews
 import dev.octoshrimpy.quik.common.widget.TextInputDialog
@@ -53,6 +54,7 @@ class ConversationInfoController(
     @Inject lateinit var blockingDialog: BlockingDialog
     @Inject lateinit var externalNavigator : ExternalNavigator
     @Inject lateinit var adapter: ConversationInfoAdapter
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     private val nameDialog: TextInputDialog by lazy {
         TextInputDialog(activity!!, activity!!.getString(R.string.info_name), nameChangeSubject::onNext)
@@ -116,8 +118,8 @@ class ConversationInfoController(
 
     override fun showThemePicker(recipientId: Long) {
         router.pushController(RouterTransaction.with(ThemePickerController(recipientId))
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun showBlockingDialog(conversations: List<Long>, block: Boolean) {

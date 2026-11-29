@@ -34,6 +34,27 @@
         android:paddingBottom="8dp">
 
         <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyAttribution"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_summary"
+            app:title="@string/comfy_about_title" />
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyQuik"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_quik_link"
+            app:title="@string/comfy_about_quik_title" />
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyQksms"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_qksms_link"
+            app:title="@string/comfy_about_qksms_title" />
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
             android:id="@+id/version"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
