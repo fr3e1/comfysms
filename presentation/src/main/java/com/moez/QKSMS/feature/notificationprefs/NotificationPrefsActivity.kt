@@ -33,6 +33,7 @@ import com.uber.autodispose.autoDisposable
 import dagger.android.AndroidInjection
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.QkDialog
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
 import dev.octoshrimpy.quik.common.notification.LedPolicy
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
@@ -51,6 +52,7 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
     @Inject lateinit var previewModeDialog: QkDialog
     @Inject lateinit var actionsDialog: QkDialog
     @Inject lateinit var ledDialog: QkDialog
+    @Inject lateinit var motionPolicy: MotionPolicy
     @Inject lateinit var viewModelFactory: ViewModelProvider.Factory
 
     override val preferenceClickIntent: Subject<PreferenceView> = PublishSubject.create()
@@ -72,7 +74,7 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
         showBackButton(true)
         viewModel.bindView(this)
 
-        binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = true }, 100)
+        binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = motionPolicy.enabled() }, 100)
 
         val hasOreo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 

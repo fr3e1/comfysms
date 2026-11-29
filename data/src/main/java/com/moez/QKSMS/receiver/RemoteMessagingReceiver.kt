@@ -41,9 +41,8 @@ class RemoteMessagingReceiver : BroadcastReceiver() {
         AndroidInjection.inject(this, context)
 
         val remoteInput = RemoteInput.getResultsFromIntent(intent) ?: return
-        val bundle = intent.extras ?: return
-
-        val threadId = bundle.getLong("threadId")
+        // The thread id travels in the PendingIntent data URI (comfysms-reply://<threadId>), not in an extra
+        val threadId = intent.data?.takeIf { it.scheme == "comfysms-reply" }?.authority?.toLongOrNull() ?: return
 
         markRead.execute(listOf(threadId))
 
