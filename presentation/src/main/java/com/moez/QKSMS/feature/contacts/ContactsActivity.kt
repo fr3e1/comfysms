@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.feature.contacts
 
 import android.app.Activity
 import android.content.Intent
+import android.animation.LayoutTransition
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.isVisible
@@ -35,6 +36,7 @@ import dev.octoshrimpy.quik.common.base.QkThemedActivity
 import dev.octoshrimpy.quik.common.util.extensions.hideKeyboard
 import dev.octoshrimpy.quik.common.util.extensions.showKeyboard
 import dev.octoshrimpy.quik.common.widget.QkDialog
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.databinding.ContactsActivityBinding
 import dev.octoshrimpy.quik.extensions.Optional
 import dev.octoshrimpy.quik.feature.compose.editing.ComposeItem
@@ -59,6 +61,7 @@ class ContactsActivity : QkThemedActivity(), ContactsContract {
     @Inject lateinit var phoneNumberAdapter: PhoneNumberPickerAdapter
     @Inject lateinit var viewModelFactory: ViewModelFactory
     @Inject lateinit var navigator: Navigator
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     override val queryChangedIntent: Observable<CharSequence> by lazy { binding.search.textChanges() }
     override val queryClearedIntent: Observable<*> by lazy { binding.cancel.clicks() }
@@ -88,6 +91,8 @@ class ContactsActivity : QkThemedActivity(), ContactsContract {
         binding = ContactsActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
         showBackButton(true)
+        // the search bar only animates its layout changes while animations are on (in-app toggle and system scale)
+        binding.searchFrame.layoutTransition = if (motionPolicy.enabled()) LayoutTransition() else null
         viewModel.bindView(this)
 
         binding.contacts.adapter = contactsAdapter
