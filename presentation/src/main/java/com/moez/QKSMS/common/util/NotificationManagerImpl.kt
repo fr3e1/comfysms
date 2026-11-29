@@ -25,7 +25,6 @@ import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
@@ -37,6 +36,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.app.TaskStackBuilder
 import androidx.core.content.getSystemService
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.notification.LedPolicy
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.common.util.extensions.fromRecipient
 import dev.octoshrimpy.quik.common.util.extensions.toPerson
@@ -188,9 +188,10 @@ class NotificationManagerImpl @Inject constructor(
                 .setAutoCancel(true)
                 .setContentIntent(contentPI)
                 .setDeleteIntent(seenPI)
-                .setLights(Color.WHITE, 500, 2000)
                 .setWhen(conversation.lastMessage?.date ?: System.currentTimeMillis())
                 .setVibrate(if (prefs.vibration(threadId).get()) VIBRATE_PATTERN else longArrayOf(0))
+
+        LedPolicy.spec(prefs.ledColor(threadId).get())?.let { notification.setLights(it.argb, it.onMs, it.offMs) }
 
         // if preference set to silence notifications if no recipients in contacts
         if (prefs.silentNotContact.get() && run {
@@ -449,8 +450,9 @@ class NotificationManagerImpl @Inject constructor(
                 .setAutoCancel(true)
                 .setContentIntent(contentPI)
                 .setSound(Uri.parse(prefs.ringtone(threadId).get()))
-                .setLights(Color.WHITE, 500, 2000)
                 .setVibrate(if (prefs.vibration(threadId).get()) VIBRATE_PATTERN else longArrayOf(0))
+
+        LedPolicy.spec(prefs.ledColor(threadId).get())?.let { notification.setLights(it.argb, it.onMs, it.offMs) }
 
         notificationManager.notify(threadId.toInt() + 100000, notification.build())
     }
@@ -493,8 +495,7 @@ class NotificationManagerImpl @Inject constructor(
                     "Default",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    enableLights(true)
-                    lightColor = Color.WHITE
+                    applyLights(prefs.ledColor().get())
                     enableVibration(true)
                     vibrationPattern = VIBRATE_PATTERN
                 },
@@ -515,8 +516,7 @@ class NotificationManagerImpl @Inject constructor(
                 val title = conversation.getTitle()
                 listOf(
                     NotificationChannel(channelId, title, NotificationManager.IMPORTANCE_HIGH).apply {
-                        enableLights(true)
-                        lightColor = Color.WHITE
+                        applyLights(prefs.ledColor(threadId).get())
                         enableVibration(true)
                         vibrationPattern = VIBRATE_PATTERN
                         lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -531,6 +531,14 @@ class NotificationManagerImpl @Inject constructor(
 
         for (channel in channels)
             notificationManager.createNotificationChannel(channel)
+    }
+
+    /** Channel light settings are fixed at creation (ADR-010): off, or the chosen colour. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private fun NotificationChannel.applyLights(ledColor: Int) {
+        val spec = LedPolicy.spec(ledColor)
+        enableLights(spec != null)
+        if (spec != null) lightColor = spec.argb
     }
 
     /**

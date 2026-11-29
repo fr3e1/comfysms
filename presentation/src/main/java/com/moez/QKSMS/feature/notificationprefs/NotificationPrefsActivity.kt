@@ -34,6 +34,7 @@ import dagger.android.AndroidInjection
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.QkDialog
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
+import dev.octoshrimpy.quik.common.notification.LedPolicy
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
 import dev.octoshrimpy.quik.common.widget.PreferenceView
@@ -49,12 +50,14 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
 
     @Inject lateinit var previewModeDialog: QkDialog
     @Inject lateinit var actionsDialog: QkDialog
+    @Inject lateinit var ledDialog: QkDialog
     @Inject lateinit var viewModelFactory: ViewModelProvider.Factory
 
     override val preferenceClickIntent: Subject<PreferenceView> = PublishSubject.create()
     override val previewModeSelectedIntent by lazy { previewModeDialog.adapter.menuItemClicks }
     override val ringtoneSelectedIntent: Subject<String> = PublishSubject.create()
     override val actionsSelectedIntent by lazy { actionsDialog.adapter.menuItemClicks }
+    override val ledSelectedIntent by lazy { ledDialog.adapter.menuItemClicks }
 
     private val viewModel by lazy {
         ViewModelProviders.of(this, viewModelFactory)[NotificationPrefsViewModel::class.java]
@@ -81,6 +84,8 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
         previewModeDialog.setTitle(R.string.settings_notification_previews_title)
         previewModeDialog.adapter.setData(R.array.notification_preview_options)
         actionsDialog.adapter.setData(R.array.notification_actions)
+        ledDialog.setTitle(R.string.comfy_led_dialog_title)
+        ledDialog.adapter.setData(R.array.comfy_led_color_names)
 
         // Listen to clicks for all of the preferences
         (0 until binding.preferences.childCount)
@@ -105,6 +110,11 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
         binding.silentNotContact.isVisible = state.threadId == 0L
         binding.vibration.checkbox?.isChecked = state.vibrationEnabled
         binding.ringtone.summary = state.ringtoneName
+        val ledIndex = LedPolicy.paletteIndex(state.ledColor)
+        val ledName = if (ledIndex >= 0) resources.getStringArray(R.array.comfy_led_color_names)[ledIndex]
+            else getString(R.string.comfy_led_custom)
+        binding.led.summary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && state.threadId != 0L)
+            getString(R.string.comfy_led_summary_channel) + "\n" + ledName else ledName
 
         binding.actionsDivider.isVisible = state.threadId == 0L
         binding.actionsTitle.isVisible = state.threadId == 0L
@@ -138,6 +148,11 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
     override fun showActionDialog(selected: Int) {
         actionsDialog.adapter.selectedItem = selected
         actionsDialog.show(this)
+    }
+
+    override fun showLedDialog(selectedIndex: Int) {
+        ledDialog.adapter.selectedItem = selectedIndex
+        ledDialog.show(this)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
