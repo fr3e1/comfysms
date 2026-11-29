@@ -85,17 +85,18 @@ object FileUtils {
         filename: String
     ): Pair<Uri, Exception?> =
         try {
-            val uri = File(
-                when (location) {
-                    Location.ExternalCache -> context.externalCacheDir
-                    Location.Files -> context.filesDir
-                    Location.Obb -> context.obbDir
-                    Location.CodeCache -> context.codeCacheDir
-                    Location.NoBackup -> context.noBackupFilesDir
-                    else -> context.cacheDir
-                },
-                filename
-            ).let {
+            val dir = when (location) {
+                Location.ExternalCache -> context.externalCacheDir
+                Location.Files -> context.filesDir
+                Location.Obb -> context.obbDir
+                Location.CodeCache -> context.codeCacheDir
+                Location.NoBackup -> context.noBackupFilesDir
+                else -> context.cacheDir
+            }
+            val uri = File(dir, filename).let {
+                // the (relative) name may contain sub directories but must stay inside the location
+                if (dir == null || !FileNames.isInside(dir, it))
+                    throw Exception("File name escapes its directory")
 
                 if (tryOrNull {
                         it.parentFile?.mkdirs()

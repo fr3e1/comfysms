@@ -36,6 +36,7 @@ class DefaultSmsChangedReceiver : BroadcastReceiver() {
 
     @RequiresApi(Build.VERSION_CODES.N)
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != "android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED") return
         AndroidInjection.inject(this, context)
 
         if (intent.getBooleanExtra(Telephony.Sms.Intents.EXTRA_IS_DEFAULT_SMS_APP, false)) {

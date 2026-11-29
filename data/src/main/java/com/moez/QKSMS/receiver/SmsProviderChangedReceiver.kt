@@ -41,6 +41,7 @@ class SmsProviderChangedReceiver : BroadcastReceiver() {
     @Inject lateinit var syncMessage: SyncMessage
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != "android.provider.action.EXTERNAL_PROVIDER_CHANGE") return
         AndroidInjection.inject(this, context)
 
         // Sync the message to our realm
