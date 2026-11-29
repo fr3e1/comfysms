@@ -20,22 +20,33 @@ motion and security hardening. It is a fork of [QUIK](https://github.com/octoshr
 
 ComfySMS-specific customization (Settings, and each conversation's Details screen):
 
-- **Theme source:** a custom accent (QUIK palette or HSV picker), or **Dynamic** (wallpaper colours). Dynamic needs
-  Android 12 (API 31) or later and is offered in the global picker only.
-- **Pure black night mode (AMOLED):** black surfaces when night mode is active.
+- **Theme source:** a custom accent (QUIK palette or HSV picker), or **Dynamic**. Dynamic uses the system accent
+  palette (`system_accent1_600` in light mode, `system_accent1_200` in dark mode), so it follows the wallpaper accent.
+  It needs Android 12 (API 31) or later and is offered in the global picker only. A per-conversation colour still wins.
+- **Pure black night mode (AMOLED):** black surfaces when night mode is active. It also applies with Dynamic colour, so
+  toolbars, the search bar and dialogs stay `#000000`.
 - **Per-conversation colours:** each conversation can have its own accent colour.
 - **Bubble styles:** Rounded, Modern, Square or Pill, with custom or automatic incoming and outgoing colours. The text
   colour is chosen for contrast.
 - **Chat background:** none, a solid colour, a gradient that fades from the theme colour, or an image. Images up to
   20 MB are imported, re-encoded as JPEG (longest side 2048 px) and stored in the app's private files folder.
-- **Fonts and text size:** Lato (default), system sans, serif, monospace or condensed, plus QUIK's text sizes.
+- **Fonts and text size:** Lato (default), system sans, serif, monospace or condensed, plus QUIK's text sizes. Settings
+  shows a live sample line for the chosen font and size.
 - **Timestamps:** grouped, always shown, or shown on tap.
 - **Avatars:** shown or hidden in chats and in the conversation list; circle or rounded-square shape.
 - **Enter key:** newline (default) or send.
 - **Notification LED colour:** off, white (default), or one of seven colours, globally or per conversation. On Android 8
   (API 26) and later the colour applies to notification channels created after the change; use the system channel
   settings to change an existing one.
-- **Animations:** an in-app switch. Motion is also off when the system animator duration scale is 0.
+- **Animations:** an in-app switch. Motion is off when the switch is off or the system animator duration scale is 0.
+  It covers screen transitions, list and chat appear and send animations, row and layout changes in Settings, Compose
+  and the theme picker, and the list's item animations. Progress indicators and the voice-recording animation still run,
+  because they show state. See the known limitations for the few layout animations that ignore the switch.
+- **Scheduling without exact alarms:** if exact alarms are denied, ComfySMS opens the system alarm settings and still
+  schedules the message with an inexact alarm, which can fire a few minutes late. An undo-delay send goes out at once
+  instead of waiting.
+- **Limits for shares from other apps:** at most 10 attachments and 20 recipients are taken; extra ones are dropped with
+  a message. Shared text is capped at 10,000 characters.
 - **Conversation list:** Material 3 layout with a swipe reveal. Swipe actions are QUIK's set: archive, delete, block,
   call, read/unread, speak, or none.
 
@@ -48,16 +59,25 @@ quick reply from notifications, attachments, and text-to-speech.
   (`network_security_config`), and ComfySMS adds no network library, analytics or crash reporting.
 - **`ACCESS_NETWORK_STATE` is declared** (read-only network state).
 - **Default font:** Lato is requested through the Google Play services downloadable-fonts provider, which runs outside
-  the app. Choose a system font to avoid it.
+  the app. The request is made when the font provider starts, whichever font is selected.
 - **Backups:** `allowBackup="false"`, and the cloud and device-transfer rules exclude all domains. The in-app backup
   file is **not encrypted**, and the backup screen warns about it.
+- **About screen:** has no Contact row, so no support email with device details is sent. There is no in-app support
+  channel.
 - **Logging:** release builds plant no log tree. Debug builds can write logs to the app's private `filesDir/logs`, enabled
   by a long press on the About row. R8 strips `Log` and `Timber` `v`, `d` and `i` calls in release.
 - **Exported components:** the launcher activity, the share entry `ComposeShareAlias`, and the receivers and widgets the
   system needs. `ComposeActivity` is not exported. The share entry ignores internal extras from other apps, caps shared
   text, and accepts only content URIs that pass `UriSafety`, which rejects `file:` URIs and the system telephony
   providers (`mms`, `sms`, `mms-sms`, `telephony`, `icc`).
-- **Message parts:** `MmsPartProvider` is read-only and parses part URIs strictly (`MmsPartUriParser`).
+- **Message parts:** `MmsPartProvider` is read-only and parses part URIs strictly (`MmsPartUriParser`). Its queries
+  accept only a fixed set of columns (other column requests return no result), and selections and sort orders are never
+  passed to the system provider.
+- **Attachment file names:** names from other apps are sanitised, and a file that would land outside its target folder
+  is refused.
+- **Broadcast receivers:** the default-SMS and boot receivers act only on the intent actions they expect.
+- **Speak-threads receiver:** not exported. Upstream exposed `.action.ACTION_SPEAK_MESSAGES` to other apps; automation
+  that sent it no longer works.
 - **PendingIntents:** immutable, except two allowlisted mutable ones (direct reply and the widget list template).
 - **Dependencies:** `presentation/gradle.lockfile` pins the release runtime classpath, and an OSV scan gates shipping.
 - **Static checks:** `tools/security/` verifies these properties against the source and the merged manifest (see
@@ -177,8 +197,16 @@ keyboard. Its unit tests: `python3 -I -m unittest discover -s tools/qa -p 'test_
 - **Shortcuts:** dynamic and pinned shortcuts to conversations must still open the thread; this is not yet checked on a device.
 - **Share targets:** legacy direct-share targets (Android 10 and earlier) open the normal share sheet instead of the
   conversation.
+- **No in-place upgrade from QUIK:** ComfySMS has a different application ID, so it installs beside QUIK rather than
+  replacing it.
+- **Animations switch:** a few layout animations are set in XML or at runtime and ignore the switch: the main toolbar,
+  the contacts screen, the HSV colour picker, and the message-utilities screen. They still run when Animations is off.
+- **Bubble preview in the per-conversation colour picker** is not built (ADR-030). The Chat style screen is the only
+  bubble preview.
 - **LED colour** on Android 8 and later applies only to newly created channels.
 - **Dynamic colour** is global only; a single conversation cannot follow it.
+- **Exact alarms:** with exact alarms denied, scheduled messages can be late by a few minutes, and no undo bar is
+  offered (see Features).
 - **New strings are English only;** there are no translations yet.
 - **Not included:** custom notification sounds and vibration patterns (QUIK's per-conversation sound and vibration
   toggles remain).
