@@ -203,11 +203,10 @@ class MainActivity : QkThemedActivity(), MainView {
                 }
     }
 
-    override fun onNewIntent(intent: Intent?) =
-        intent?.let {
-            super.onNewIntent(intent)
-            it.run(onNewIntentIntent::onNext)
-        } ?: Unit
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        onNewIntentIntent.onNext(intent)
+    }
 
     override fun render(state: MainState) {
         if (state.hasError) {

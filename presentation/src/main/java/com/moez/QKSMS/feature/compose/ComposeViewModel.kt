@@ -624,6 +624,7 @@ class ComposeViewModel @Inject constructor(
             .observeOn(Schedulers.io())
             .withLatestFrom(conversation) { newSendAsGroup, conversation ->
                 conversationRepo.updateSendAsGroup(conversation.id, newSendAsGroup)
+                Unit
             }
             .autoDisposable(view.scope())
             .subscribe()

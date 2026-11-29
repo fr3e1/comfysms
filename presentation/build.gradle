@@ -21,33 +21,42 @@ apply plugin: 'realm-android' // Realm needs to be before Kotlin or the build wi
 apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 
+def appVersionName = '4.3.7-comfy.1'
+base.archivesName = "ComfySMS-v${appVersionName}"
+
 android {
-    compileSdk 34
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
-        applicationId 'dev.octoshrimpy.quik'
-        minSdkVersion 23
-        targetSdkVersion 33
+        applicationId 'app.comfysms'
+        minSdk 23
+        targetSdk 36
         versionCode 2239
-        versionName '4.3.7'
-        setProperty("archivesBaseName", "QUIK-v${versionName}")
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing only when keystore properties exist or on CI; otherwise the release APK stays unsigned.
+    def keystorePropsFile = rootProject.file('./.gradle/.gradlerc')
+    def releaseSigningAvailable = keystorePropsFile.exists() || System.getenv("CI") == "true"
+
     signingConfigs {
         debug // Uses the default debug keystore.
-        release {
-            def keystoreProps = new Properties()
-            def keystorePropsFile = rootProject.file('./.gradle/.gradlerc')
-            storeFile file('./my-release-key.keystore')
-            keyAlias 'quik_release'
-            if (keystorePropsFile.exists()) {
-                keystoreProps.load(new FileInputStream(keystorePropsFile))
-            } else {
-                // do nothing
+        if (releaseSigningAvailable) {
+            release {
+                def keystoreProps = new Properties()
+                storeFile file('./my-release-key.keystore')
+                keyAlias 'quik_release'
+                if (keystorePropsFile.exists()) {
+                    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+                }
+                storePassword keystoreProps['storePassword']
+                keyPassword keystoreProps['keyPassword']
             }
-            storePassword keystoreProps['storePassword']
-            keyPassword keystoreProps['keyPassword']
         }
     }
 
@@ -62,33 +71,29 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseSigningAvailable) signingConfig signingConfigs.release
         }
         debug {
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
-            resValue("string", "app_name", "QUIK-Debug")
+            resValue("string", "app_name", "ComfySMS-Debug")
             resValue("string", "application_id", defaultConfig.applicationId)
             signingConfig signingConfigs.debug
         }
         fdroid {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseSigningAvailable) signingConfig signingConfigs.release
             matchingFallbacks = ['release']
             applicationIdSuffix ".fdroid"
         }
     }
 
     compileOptions {
-        sourceCompatibility 1.8
-        targetCompatibility 1.8
-    }
-
-    kotlinOptions {
-        jvmTarget = "1.8"
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     lint {
@@ -98,6 +103,7 @@ android {
     buildFeatures {
         buildConfig true
         viewBinding true
+        resValues true
     }
     if (System.getenv("CI") == "true") {
         signingConfigs.release.storePassword = System.getenv("keystore_password")
@@ -114,11 +120,12 @@ configurations {
 
 dependencies {
     // lifecycle
-    implementation "androidx.lifecycle:lifecycle-extensions:$lifecycle_version"
+    implementation "androidx.lifecycle:lifecycle-extensions:2.2.0"
     implementation "androidx.lifecycle:lifecycle-common-java8:$lifecycle_version"
 
     // androidx
     implementation "androidx.appcompat:appcompat:$androidx_appcompat_version"
+    implementation "androidx.activity:activity:$androidx_activity_version"
     implementation "androidx.emoji2:emoji2-bundled:$androidx_emoji2_version"
     implementation "androidx.constraintlayout:constraintlayout:$androidx_constraintlayout_version"
     implementation "androidx.core:core-ktx:$androidx_core_version"
@@ -186,7 +193,7 @@ dependencies {
     })
     androidTestImplementation "org.mockito:mockito-android:$mockito_version"
     testImplementation "androidx.test:runner:$androidx_testrunner_version"
-    testImplementation "junit:junit:$junit_version"
+    testImplementation "junit:junit:4.13.2"
     testImplementation "org.mockito:mockito-core:$mockito_version"
 
     // moshi
@@ -212,13 +219,4 @@ dependencies {
     implementation project(':data')
     implementation project(':domain')
 
-}
-// Check to make sure that the keystore file is present when building a release
-gradle.taskGraph.whenReady { taskGraph ->
-    if ((taskGraph.hasTask(':assembleRelease') ||
-            taskGraph.allTasks.any { it.name == 'assembleRelease' }) &&
-            !file('./.gradle/.gradlerc').exists() &&
-            System.getenv("CI") != "true") {
-        throw new GradleException("Keystore properties file not found")
-    }
 }
