@@ -18,14 +18,20 @@
  */
 package dev.octoshrimpy.quik.feature.settings.about
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.core.net.toUri
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.base.QkPresenter
+import timber.log.Timber
 import javax.inject.Inject
 
 class AboutPresenter @Inject constructor(
+    private val context: Context,
     private val externalNavigator: ExternalNavigator
 ) : QkPresenter<AboutView, Unit>(Unit) {
 
@@ -45,8 +51,22 @@ class AboutPresenter @Inject constructor(
                         R.id.contact -> externalNavigator.showSupport()
 
                         R.id.license -> externalNavigator.showLicense()
+
+                        R.id.comfyQuik -> openLink(R.string.comfy_about_quik_link)
+
+                        R.id.comfyQksms -> openLink(R.string.comfy_about_qksms_link)
                     }
                 }
+    }
+
+    private fun openLink(urlRes: Int) {
+        val intent = Intent(Intent.ACTION_VIEW, context.getString(urlRes).toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Timber.w(e, "No app to open the project link")
+        }
     }
 
 }
