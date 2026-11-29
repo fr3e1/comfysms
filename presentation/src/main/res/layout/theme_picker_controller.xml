@@ -25,11 +25,69 @@
     android:background="?android:attr/windowBackground"
     android:orientation="vertical">
 
+    <LinearLayout
+        android:id="@+id/dynamicRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp">
+
+            <View
+                android:id="@+id/dynamicSwatch"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/circle" />
+
+            <ImageView
+                android:id="@+id/dynamicCheck"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_check_white_24dp"
+                android:visibility="gone" />
+
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <dev.octoshrimpy.quik.common.widget.QkTextView
+                style="@style/TextPrimary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/comfy_theme_dynamic" />
+
+            <dev.octoshrimpy.quik.common.widget.QkTextView
+                style="@style/TextSecondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/comfy_theme_dynamic_summary" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
     <dev.octoshrimpy.quik.common.widget.PagerTitleView
         android:id="@+id/tabs"
         android:layout_width="match_parent"
         android:layout_height="40dp"
-        android:background="?attr/colorPrimary"
+        android:background="?attr/colorSurface"
         android:elevation="8dp"
         android:orientation="horizontal"
         android:paddingStart="12dp"

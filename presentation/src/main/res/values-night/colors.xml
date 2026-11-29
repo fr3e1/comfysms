@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors.
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <!-- Dark: static Material 3 roles (teal 0097A7 seed). Fallback for the custom source and API < 31. -->
+    <color name="comfy_md_primary">#4FD8EB</color>
+    <color name="comfy_md_on_primary">#00363D</color>
+    <color name="comfy_md_primary_container">#004F58</color>
+    <color name="comfy_md_on_primary_container">#97F0FF</color>
+    <color name="comfy_md_secondary">#B1CBD0</color>
+    <color name="comfy_md_on_secondary">#1C3438</color>
+    <color name="comfy_md_secondary_container">#334B4F</color>
+    <color name="comfy_md_on_secondary_container">#CDE7EC</color>
+    <color name="comfy_md_tertiary">#B9C6EA</color>
+    <color name="comfy_md_on_tertiary">#243148</color>
+    <color name="comfy_md_tertiary_container">#3B4664</color>
+    <color name="comfy_md_on_tertiary_container">#DAE2FF</color>
+    <color name="comfy_md_error">#FFB4AB</color>
+    <color name="comfy_md_on_error">#690005</color>
+    <color name="comfy_md_error_container">#93000A</color>
+    <color name="comfy_md_on_error_container">#FFDAD6</color>
+    <color name="comfy_md_background">#192025</color>
+    <color name="comfy_md_on_background">#E1E3E3</color>
+    <color name="comfy_md_surface">#192025</color>
+    <color name="comfy_md_on_surface">#E1E3E3</color>
+    <color name="comfy_md_surface_variant">#3F484A</color>
+    <color name="comfy_md_on_surface_variant">#BFC8CA</color>
+    <color name="comfy_md_outline">#899294</color>
+    <color name="comfy_md_outline_variant">#3F484A</color>
+    <color name="comfy_md_inverse_surface">#E1E3E3</color>
+    <color name="comfy_md_inverse_on_surface">#2E3132</color>
+    <color name="comfy_md_inverse_primary">#006874</color>
+    <color name="comfy_md_surface_container_lowest">#11171B</color>
+    <color name="comfy_md_surface_container_low">#1D262B</color>
+    <color name="comfy_md_surface_container">#212A30</color>
+    <color name="comfy_md_surface_container_high">#2B353B</color>
+    <color name="comfy_md_surface_container_highest">#364046</color>
+</resources>

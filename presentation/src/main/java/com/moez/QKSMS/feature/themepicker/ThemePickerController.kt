@@ -27,9 +27,12 @@ import com.google.android.material.snackbar.Snackbar
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.beginStyleTransition
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
+import dev.octoshrimpy.quik.common.util.extensions.setTint
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
 import dev.octoshrimpy.quik.databinding.ThemePickerControllerBinding
 import dev.octoshrimpy.quik.feature.themepicker.injection.ThemePickerModule
@@ -50,11 +53,16 @@ class ThemePickerController(
 
     @Inject
     lateinit var colors: Colors
+    @Inject
+    lateinit var motionPolicy: MotionPolicy
 
     @Inject
     lateinit var themeAdapter: ThemeAdapter
     @Inject
     lateinit var themePagerAdapter: ThemePagerAdapter
+
+    private var currentColor = -1
+    private var dynamicSelectedNow = false
 
     init {
         appComponent
@@ -94,6 +102,8 @@ class ThemePickerController(
         }
     }
 
+    override fun dynamicSelected(): Observable<*> = binding.dynamicRow.clicks()
+
     override fun themeSelected(): Observable<Int> = themeAdapter.colorSelected
 
     override fun hsvThemeSelected(): Observable<Int> = binding.hsvPicker.picker.selectedColor
@@ -103,6 +113,15 @@ class ThemePickerController(
     override fun applyHsvThemeClicks(): Observable<*> = binding.hsvPicker.apply.clicks()
 
     override fun render(state: ThemePickerState) {
+        // Crossfade the Dynamic swatch and check when the selection changes
+        binding.dynamicRow.beginStyleTransition(motionPolicy)
+        binding.dynamicRow.setVisible(state.dynamicVisible)
+        binding.dynamicSwatch.setBackgroundTint(state.dynamicColor.takeIf { it != 0 })
+        binding.dynamicCheck.setVisible(state.dynamicSelected)
+        binding.dynamicCheck.setTint(if (state.dynamicColor != 0) colors.textPrimaryOnThemeForColor(state.dynamicColor) else null)
+        dynamicSelectedNow = state.dynamicSelected
+        updatePaletteSelection()
+
         binding.tabs.setRecipientId(state.recipientId)
 
         binding.hsvPicker.hex.setText(Integer.toHexString(state.newColor).takeLast(6))
@@ -112,9 +131,15 @@ class ThemePickerController(
         binding.hsvPicker.apply.setTextColor(state.newTextColor)
     }
 
+    private fun updatePaletteSelection() {
+        val selected = if (dynamicSelectedNow) -1 else currentColor
+        if (themeAdapter.selectedColor != selected) themeAdapter.selectedColor = selected
+    }
+
     override fun setCurrentTheme(color: Int) {
+        currentColor = color
         binding.hsvPicker.picker.setColor(color)
-        themeAdapter.selectedColor = color
+        updatePaletteSelection()
     }
 
 }
