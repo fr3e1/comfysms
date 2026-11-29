@@ -43,7 +43,9 @@ class GroupAvatarView @JvmOverloads constructor(
 
     var recipients: List<Recipient> = ArrayList()
         set(value) {
-            field = value.sortedWith(compareByDescending { contact -> contact.contact?.lookupKey })
+            // Recycled rows can hand us Realm rows that were deleted by a sync: never read those
+            field = ListDisplay.keepValid(value) { it.isValid }
+                .sortedWith(compareByDescending { contact -> contact.contact?.lookupKey })
             updateView()
         }
 
@@ -51,7 +53,8 @@ class GroupAvatarView @JvmOverloads constructor(
     fun setShape(shape: Int) {
         layout.avatar1.setShape(shape)
         layout.avatar2.setShape(shape)
-        updateView()
+        // Only the frame depends on the shape; recipients are rendered by their own setter (they may be stale here)
+        applyFrameShape()
     }
 
     override fun onFinishInflate() {
@@ -62,7 +65,7 @@ class GroupAvatarView @JvmOverloads constructor(
         }
     }
 
-    private fun updateView() {
+    private fun applyFrameShape() {
         val corner = ListDisplay.avatarCornerDp(layout.avatar1.appliedShape)
         if (corner == null) {
             layout.avatar1Frame.setBackgroundResource(R.drawable.circle)
@@ -74,6 +77,10 @@ class GroupAvatarView @JvmOverloads constructor(
                 setColor(Color.WHITE)
             }
         }
+        applyFrameTint()
+    }
+
+    private fun applyFrameTint() {
         layout.avatar1Frame.setBackgroundTint(when (recipients.size > 1) {
             true -> context.resolveThemeColor(android.R.attr.windowBackground)
             false -> context.getColorCompat(android.R.color.transparent)
@@ -82,8 +89,10 @@ class GroupAvatarView @JvmOverloads constructor(
             matchConstraintPercentWidth = if (recipients.size > 1) 0.75f else 1.0f
         }
         layout.avatar2.isVisible = recipients.size > 1
+    }
 
-
+    private fun updateView() {
+        applyFrameShape()
         recipients.getOrNull(0).run(layout.avatar1::setRecipient)
         recipients.getOrNull(1).run(layout.avatar2::setRecipient)
     }
