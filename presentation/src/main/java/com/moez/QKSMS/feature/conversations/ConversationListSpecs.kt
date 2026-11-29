@@ -18,6 +18,8 @@
  */
 package dev.octoshrimpy.quik.feature.conversations
 
+import androidx.recyclerview.widget.DefaultItemAnimator
+import androidx.recyclerview.widget.RecyclerView
 import dev.octoshrimpy.quik.util.Preferences
 import kotlin.math.abs
 import kotlin.math.max
@@ -81,6 +83,9 @@ object ListDisplay {
     /** Drops entries that are no longer valid (e.g. Realm rows deleted by a sync) so they are never read. */
     fun <T> keepValid(items: List<T>, isValid: (T) -> Boolean): List<T> = items.filter(isValid)
 
+    /** Ids whose scheduled badge flipped between two sets (symmetric difference). */
+    fun changedIds(old: Set<Long>, new: Set<Long>): Set<Long> = (old - new) + (new - old)
+
     fun showAvatar(avatarsInList: Boolean): Boolean = avatarsInList
 
     /** Corner radius in dp for the avatar shape, or null for a circle (also for unknown values). */
@@ -115,4 +120,23 @@ class ListAppearTracker {
         consumed = true
     }
 
+}
+
+/**
+ * Default item animator that skips add/remove animations while [suppress] is true (first-load appear window, reduce
+ * motion). Everything else (moves, in-place changes) keeps the library behaviour.
+ */
+class ListItemAnimator(private val suppress: () -> Boolean) : DefaultItemAnimator() {
+
+    override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
+        if (!suppress()) return super.animateAdd(holder)
+        dispatchAddFinished(holder)
+        return false
+    }
+
+    override fun animateRemove(holder: RecyclerView.ViewHolder): Boolean {
+        if (!suppress()) return super.animateRemove(holder)
+        dispatchRemoveFinished(holder)
+        return false
+    }
 }
