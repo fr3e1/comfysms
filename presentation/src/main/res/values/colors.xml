@@ -322,4 +322,38 @@
         <item>#263238</item>
     </array>
 
+
+    <!-- Material 3 fallback palette (light): custom source and API < 31 -->
+    <color name="comfy_md_primary">#0097A7</color>
+    <color name="comfy_md_on_primary">#FFFFFF</color>
+    <color name="comfy_md_primary_container">#C5F0F5</color>
+    <color name="comfy_md_on_primary_container">#001F23</color>
+    <color name="comfy_md_secondary">#4A6367</color>
+    <color name="comfy_md_on_secondary">#FFFFFF</color>
+    <color name="comfy_md_secondary_container">#CDE7EC</color>
+    <color name="comfy_md_on_secondary_container">#051F23</color>
+    <color name="comfy_md_tertiary">#525E7D</color>
+    <color name="comfy_md_on_tertiary">#FFFFFF</color>
+    <color name="comfy_md_tertiary_container">#DAE2FF</color>
+    <color name="comfy_md_on_tertiary_container">#0E1B37</color>
+    <color name="comfy_md_error">#BA1A1A</color>
+    <color name="comfy_md_on_error">#FFFFFF</color>
+    <color name="comfy_md_error_container">#FFDAD6</color>
+    <color name="comfy_md_on_error_container">#410002</color>
+    <color name="comfy_md_background">#FFFFFF</color>
+    <color name="comfy_md_on_background">#191C1D</color>
+    <color name="comfy_md_surface">#FFFFFF</color>
+    <color name="comfy_md_on_surface">#191C1D</color>
+    <color name="comfy_md_surface_variant">#DBE4E6</color>
+    <color name="comfy_md_on_surface_variant">#3F484A</color>
+    <color name="comfy_md_outline">#6F797A</color>
+    <color name="comfy_md_outline_variant">#BFC8CA</color>
+    <color name="comfy_md_inverse_surface">#2E3132</color>
+    <color name="comfy_md_inverse_on_surface">#EFF1F2</color>
+    <color name="comfy_md_inverse_primary">#4FD8EB</color>
+    <color name="comfy_md_surface_container_lowest">#FFFFFF</color>
+    <color name="comfy_md_surface_container_low">#F3F6F7</color>
+    <color name="comfy_md_surface_container">#EDF0F1</color>
+    <color name="comfy_md_surface_container_high">#E7EBEC</color>
+    <color name="comfy_md_surface_container_highest">#E1E5E6</color>
 </resources>

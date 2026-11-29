@@ -24,6 +24,7 @@ import android.util.AttributeSet
 import android.widget.EditText
 import android.widget.TextView
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.theme.FontFamilies
 import dev.octoshrimpy.quik.common.util.TextViewStyler.Companion.SIZE_PRIMARY
 import dev.octoshrimpy.quik.common.util.TextViewStyler.Companion.SIZE_SECONDARY
 import dev.octoshrimpy.quik.common.util.TextViewStyler.Companion.SIZE_TERTIARY
@@ -100,10 +101,14 @@ class TextViewStyler @Inject constructor(
         var colorAttr = 0
         var textSizeAttr = 0
 
-        if (!prefs.systemFont.get()) {
+        val systemFamily = FontFamilies.systemFamilyName(prefs.fontFamily.get())
+        if (systemFamily == null) {
             fontProvider.getLato { lato ->
                 textView.setTypeface(lato, textView.typeface?.style ?: Typeface.NORMAL)
             }
+        } else {
+            val style = textView.typeface?.style ?: Typeface.NORMAL
+            textView.setTypeface(Typeface.create(systemFamily, Typeface.NORMAL), style)
         }
 
         when (textView) {
