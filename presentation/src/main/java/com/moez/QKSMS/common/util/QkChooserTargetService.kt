@@ -25,7 +25,7 @@ import android.service.chooser.ChooserTarget
 import android.service.chooser.ChooserTargetService
 import androidx.core.os.bundleOf
 import dev.octoshrimpy.quik.R
-import dev.octoshrimpy.quik.feature.compose.ComposeActivity
+import dev.octoshrimpy.quik.common.security.ExternalIntentPolicy
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.model.Conversation
 import dev.octoshrimpy.quik.repository.ConversationRepository
@@ -66,7 +66,9 @@ class QkChooserTargetService : ChooserTargetService() {
             else -> Icon.createWithResource(this, R.mipmap.ic_shortcut_people)
         }
 
-        val componentName = ComponentName(this, ComposeActivity::class.java)
+        // ComposeActivity is not exported; the share alias is the externally reachable entry (CONTRACT 7.2, ADR-008).
+        // It ignores the threadId extra, so a legacy direct-share target opens a normal share.
+        val componentName = ComponentName(packageName, ExternalIntentPolicy.SHARE_ALIAS_CLASS)
 
         return ChooserTarget(conversation.getTitle(), icon, 1f, componentName, bundleOf("threadId" to conversation.id))
     }

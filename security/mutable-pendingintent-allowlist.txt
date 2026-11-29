@@ -1,0 +1,5 @@
+# Files that may contain FLAG_MUTABLE PendingIntents (CONTRACT 7.4, check S-PI):
+# `<repo-relative path> | <max mutable calls in file> | <reason>`. Mutable only where the platform or a remote
+# surface must fill in extras, and always around an explicit intent.
+presentation/src/main/java/com/moez/QKSMS/common/util/NotificationManagerImpl.kt | 1 | notification direct reply (RemoteInput writes the typed text into the intent); count is upstream's, the notifications task adds none
+presentation/src/main/java/com/moez/QKSMS/feature/widget/WidgetProvider.kt | 1 | widget list pending-intent template: the collection items fill in threadId/activityToStart; explicit StartActivityFromWidgetReceiver

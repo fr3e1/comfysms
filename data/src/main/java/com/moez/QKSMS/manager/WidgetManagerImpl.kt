@@ -24,7 +24,6 @@ import android.content.Context
 import android.content.Intent
 import com.klinker.android.send_message.BroadcastUtils
 import dev.octoshrimpy.quik.util.Preferences
-import dev.octoshrimpy.quik.util.nonDebugPackageName
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
 import java.util.concurrent.TimeUnit
@@ -36,8 +35,19 @@ class WidgetManagerImpl @Inject constructor(private val context: Context, prefs:
     companion object {
         private var staticUnreadAtTopPrefsDisposable = AtomicReference<Disposable>(null)
 
+        // Widget provider classes keep the upstream package even though the applicationId differs. Neither provider
+        // has an intent-filter for the dataset-changed action any more (CONTRACT 7.2), so it is sent to the
+        // component by name.
+        private const val WIDGET_PROVIDER = "dev.octoshrimpy.quik.feature.widget.WidgetProvider"
+        private const val WIDGET_SPEAK_UNSEEN_PROVIDER = "dev.octoshrimpy.quik.feature.widget.WidgetSpeakUnseenProvider"
+
         fun sendDatasetChanged(context: Context) {
-            BroadcastUtils.sendExplicitBroadcast(context, Intent(), "${context.packageName}.${WidgetManager.ACTION_NOTIFY_DATASET_CHANGED}")
+            listOf(WIDGET_PROVIDER, WIDGET_SPEAK_UNSEEN_PROVIDER).forEach { providerClass ->
+                context.sendBroadcast(
+                    Intent("${context.packageName}.${WidgetManager.ACTION_NOTIFY_DATASET_CHANGED}")
+                        .setComponent(ComponentName(context.packageName, providerClass))
+                )
+            }
         }
     }
 
@@ -60,10 +70,7 @@ class WidgetManagerImpl @Inject constructor(private val context: Context, prefs:
     override fun updateTheme() {
         val ids = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(
-                ComponentName(
-                    context.packageName,
-                    "${nonDebugPackageName(context.packageName)}.feature.widget.WidgetProvider"
-                )
+                ComponentName(context.packageName, WIDGET_PROVIDER)
             )
 
         val intent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
