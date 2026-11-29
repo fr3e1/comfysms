@@ -34,6 +34,7 @@ data class NotificationPrefsState(
     val action3Summary: String = "",
     val vibrationEnabled: Boolean = true,
     val ringtoneName: String = "",
+    val ledColor: Int = Preferences.LED_DEFAULT,
     val qkReplyEnabled: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.N,
     val qkReplyTapDismiss: Boolean = true
 )
