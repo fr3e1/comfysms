@@ -34,4 +34,5 @@
         <item>Blue</item>
         <item>Purple</item>
     </string-array>
+    <string name="comfy_conversation_theme_cd">Conversation theme colour</string>
 </resources>

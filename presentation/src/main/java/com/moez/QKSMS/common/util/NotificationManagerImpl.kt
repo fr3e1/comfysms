@@ -85,6 +85,8 @@ class NotificationManagerImpl @Inject constructor(
         val MARK_TYPE_COUNT = MessageMarkReceiver.MarkType.values().size
 
         val VIBRATE_PATTERN = longArrayOf(0, 200, 0, 200)
+        /** NotificationChannel.setLockscreenVisibility value meaning "user choice" (hidden constant, -1000) */
+        private const val VISIBILITY_NO_OVERRIDE = -1000
     }
 
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -458,7 +460,8 @@ class NotificationManagerImpl @Inject constructor(
     }
 
     private fun getReplyAction(threadId: Long): NotificationCompat.Action {
-        val replyIntent = Intent(context, RemoteMessagingReceiver::class.java).putExtra("threadId", threadId)
+        val replyIntent = Intent(context, RemoteMessagingReceiver::class.java)
+                .setData(Uri.Builder().scheme("comfysms-reply").authority(threadId.toString()).build())
         val replyPI = PendingIntent.getBroadcast(context, threadId.toInt(), replyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
 
@@ -519,7 +522,7 @@ class NotificationManagerImpl @Inject constructor(
                         applyLights(prefs.ledColor(threadId).get())
                         enableVibration(true)
                         vibrationPattern = VIBRATE_PATTERN
-                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                        lockscreenVisibility = VISIBILITY_NO_OVERRIDE
                         setSound(prefs.ringtone().get().let(Uri::parse), AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)

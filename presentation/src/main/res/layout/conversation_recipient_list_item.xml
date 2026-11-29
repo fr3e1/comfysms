@@ -80,6 +80,7 @@
         android:layout_height="40dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:padding="8dp"
+        android:contentDescription="@string/comfy_conversation_theme_cd"
         android:src="@drawable/ic_palette_black_24dp"
         app:tint="?android:attr/textColorSecondary"
         app:layout_constraintBottom_toBottomOf="parent"
