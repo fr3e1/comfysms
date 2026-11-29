@@ -59,6 +59,13 @@ class EnterKeyPolicyTest {
         assertEquals(Action.PASS, EnterKeyPolicy.onKey(Preferences.ENTER_SEND, 29, false, true))
     }
 
+    @Test fun selectionRangeIsOrdered() {
+        assertEquals(Pair(2, 5), EnterKeyPolicy.selectionRange(2, 5))
+        assertEquals(Pair(2, 5), EnterKeyPolicy.selectionRange(5, 2))
+        assertEquals(Pair(3, 3), EnterKeyPolicy.selectionRange(3, 3))
+        assertEquals(Pair(0, 0), EnterKeyPolicy.selectionRange(-1, -1))
+    }
+
     @Test fun unknownModePasses() {
         assertEquals(Action.PASS, EnterKeyPolicy.onKey(99, EnterKeyPolicy.KEYCODE_ENTER, true, false))
         assertEquals(Action.PASS, EnterKeyPolicy.onEditorAction(99, EnterKeyPolicy.IME_ACTION_SEND))
