@@ -86,7 +86,10 @@ class Colors @Inject constructor(
             generateColor(recipient)
         else
             prefs.theme().get()
-        val accent = ThemeResolver.accent(prefs.themeSource.get(), Build.VERSION.SDK_INT, dynamicColorSource.primary(), custom, override)
+        val source = prefs.themeSource.get()
+        // Only query the platform palette when it can actually decide the accent
+        val dynamic = if (source == Preferences.THEME_SOURCE_DYNAMIC && override == null) dynamicColorSource.primary() else null
+        val accent = ThemeResolver.accent(source, Build.VERSION.SDK_INT, dynamic, custom, override)
         return Theme(accent, this)
     }
 

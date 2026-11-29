@@ -144,6 +144,20 @@
         <item name="android:background">@color/black</item>
     </style>
 
+    <!-- Pure black surfaces (AMOLED). Applied with force=true after any dynamic colour overlay while night + black is active. -->
+    <style name="ThemeOverlay_Comfy_AmoledBlack" parent="">
+        <item name="colorSurface">@color/black</item>
+        <item name="colorSurfaceContainerLowest">@color/black</item>
+        <item name="colorSurfaceContainerLow">@color/black</item>
+        <item name="colorSurfaceContainer">@color/black</item>
+        <item name="colorSurfaceContainerHigh">@color/black</item>
+        <item name="colorSurfaceContainerHighest">@color/black</item>
+        <item name="colorSurfaceVariant">@color/black</item>
+        <item name="colorSurfaceDim">@color/black</item>
+        <item name="colorSurfaceBright">@color/black</item>
+        <item name="android:colorBackground">@color/black</item>
+    </style>
+
     <!-- Black mode. No changes needed when not in night theme -->
     <style name="AppTheme.Black" />
     <style name="AppThemeDialog.Black" />
