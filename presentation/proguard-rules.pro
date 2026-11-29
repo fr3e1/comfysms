@@ -147,3 +147,21 @@
 # (e.g. NoSuchFieldError $r8$clinit in ContentType at QkTransaction.buildPdu).
 -keep class com.google.android.mms.** { *; }
 -dontwarn com.google.android.mms.**
+
+# Logging (CONTRACT 7.5, AC25): strip verbose/debug/info logging from release builds, so log literals and the
+# arguments built only for them leave the dex. Warnings and errors stay, but release plants no Timber tree (LoggingSetup).
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+-assumenosideeffects class timber.log.Timber {
+    public static *** v(...);
+    public static *** d(...);
+    public static *** i(...);
+}
+-assumenosideeffects class timber.log.Timber$Forest {
+    public *** v(...);
+    public *** d(...);
+    public *** i(...);
+}

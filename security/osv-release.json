@@ -1,0 +1,12 @@
+{
+ "lockfile_sha256": "e26ec54f68731690908567df32c1520edec16e9394ffab09c80ed5fc3199f6a7",
+ "results": {
+  "experimental_config": {
+   "licenses": {
+    "allowlist": null,
+    "summary": false
+   }
+  },
+  "results": []
+ }
+}
