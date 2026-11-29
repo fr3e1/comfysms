@@ -163,7 +163,6 @@
                         android:layout_height="wrap_content"
                         android:autoLink="email|phone|web"
                         android:background="@drawable/message_only"
-                        android:backgroundTint="?attr/bubbleColor"
                         android:gravity="start|center_vertical"
                         android:minHeight="36dp"
                         android:textIsSelectable="true" />
