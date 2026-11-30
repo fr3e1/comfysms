@@ -103,6 +103,16 @@ class Preferences @Inject constructor(
         const val CHAT_BG_SOLID = 1
         const val CHAT_BG_GRADIENT = 2
         const val CHAT_BG_IMAGE = 3
+        const val CHAT_BG_INHERIT = -1          // per-thread only: use the global background
+        const val TRISTATE_INHERIT = -1         // per-thread opt-ins
+        const val TRISTATE_OFF = 0
+        const val TRISTATE_ON = 1
+        const val CHAT_BG_DIM_MAX = 80          // percent
+        const val CHAT_BG_BLUR_MAX = 25         // BoxBlur radius on the 1/4-scale bitmap
+        const val CHAT_BG_ZOOM_MIN = 1.0f
+        const val CHAT_BG_ZOOM_MAX = 3.0f
+        const val CHAT_BG_LUMA_UNKNOWN = -1f
+        const val CHAT_BG_SEED_NONE = 0
 
         const val ENTER_NEWLINE = 0
         const val ENTER_SEND = 1
@@ -285,6 +295,114 @@ class Preferences @Inject constructor(
         return when (threadId) {
             0L -> default
             else -> rxPrefs.getInteger("ledColor_$threadId", default.get())
+        }
+    }
+
+    fun chatBackground(threadId: Long = 0): Preference<Int> {
+        val default = chatBackground
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackground_$threadId", CHAT_BG_INHERIT)
+        }
+    }
+
+    fun chatBackgroundColor(threadId: Long = 0): Preference<Int> {
+        val default = chatBackgroundColor
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundColor_$threadId", chatBackgroundColor.get())
+        }
+    }
+
+    fun chatBackgroundImageVersion(threadId: Long = 0): Preference<Long> {
+        val default = chatBackgroundImageVersion
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getLong("chatBackgroundImageVersion_$threadId", 0L)
+        }
+    }
+
+    fun chatBackgroundDim(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundDim", 0)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundDim_$threadId", 0)
+        }
+    }
+
+    fun chatBackgroundBlur(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundBlur", 0)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundBlur_$threadId", 0)
+        }
+    }
+
+    fun chatBackgroundFocusX(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundFocusX", 0.5f)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundFocusX_$threadId", 0.5f)
+        }
+    }
+
+    fun chatBackgroundFocusY(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundFocusY", 0.5f)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundFocusY_$threadId", 0.5f)
+        }
+    }
+
+    fun chatBackgroundZoom(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundZoom", CHAT_BG_ZOOM_MIN)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundZoom_$threadId", CHAT_BG_ZOOM_MIN)
+        }
+    }
+
+    fun chatBackgroundLuma(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundLuma", CHAT_BG_LUMA_UNKNOWN)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundLuma_$threadId", CHAT_BG_LUMA_UNKNOWN)
+        }
+    }
+
+    fun chatBackgroundSeed(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundSeed", CHAT_BG_SEED_NONE)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundSeed_$threadId", CHAT_BG_SEED_NONE)
+        }
+    }
+
+    fun chatBackgroundAutoDim(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundAutoDim", TRISTATE_OFF)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundAutoDim_$threadId", TRISTATE_INHERIT)
+        }
+    }
+
+    fun chatBackgroundMatchColors(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundMatchColors", TRISTATE_OFF)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundMatchColors_$threadId", TRISTATE_INHERIT)
         }
     }
 }

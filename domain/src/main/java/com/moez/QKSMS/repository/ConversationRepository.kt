@@ -95,4 +95,10 @@ interface ConversationRepository {
 
     fun deleteConversations(vararg threadIds: Long)
 
+    /** Every Conversation id in Realm, archived included. */
+    fun getAllThreadIds(): Set<Long>
+
+    /** The thread ids in the telephony provider; null if the query is unavailable or fails. */
+    fun getTelephonyThreadIds(): Set<Long>?
+
 }

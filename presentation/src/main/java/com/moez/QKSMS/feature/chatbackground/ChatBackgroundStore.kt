@@ -29,11 +29,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import dev.octoshrimpy.quik.common.security.UriSafety
 import dev.octoshrimpy.quik.common.security.isSafeIncomingAttachment
+import dev.octoshrimpy.quik.manager.ChatBackgroundCleaner
 import dev.octoshrimpy.quik.util.Preferences
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,66 +62,187 @@ object ChatBackgroundImportGuard {
 }
 
 /**
- * Imports a user-picked image as the chat wallpaper. The picked Uri is only read during [importImage]: it is never
- * stored or logged, and the result is a re-encoded JPEG in app-private storage.
+ * Imports a user-picked image as the chat wallpaper (global or per thread). The picked Uri is only read during
+ * [importImage]: it is never stored or logged, and the result is a re-encoded JPEG in app-private storage whose name
+ * comes only from the numeric thread id. Every import/clear/reset/delete for a thread runs under that thread's lock.
  */
 @Singleton
 class ChatBackgroundStore @Inject constructor(
     private val context: Context,
     private val prefs: Preferences
-) {
+) : ChatBackgroundCleaner {
 
-    private val directory: File get() = File(context.filesDir, "chat_background")
+    companion object {
+        private const val STATS_EDGE = 64
+    }
 
-    fun imageFile(): File = File(directory, "global.jpg")
+    private val directory: File get() = File(context.filesDir, ChatBackgroundFiles.DIR)
+
+    private val locks = ConcurrentHashMap<Long, Any>()
+
+    private fun lockFor(threadId: Long): Any = locks.getOrPut(threadId) { Any() }
+
+    /** filesDir/chat_background/<global.jpg | thread_<id>.jpg>; any threadId <= 0 is the global file. */
+    fun imageFile(threadId: Long = 0): File =
+        File(directory, ChatBackgroundFiles.fileName(maxOf(threadId, 0L)))
+
+    /** Raw values of one scope (threadId <= 0 = global). */
+    fun settings(threadId: Long): BackgroundSettings {
+        val t = maxOf(threadId, 0L)
+        return BackgroundSettings(
+            mode = prefs.chatBackground(t).get(),
+            color = prefs.chatBackgroundColor(t).get(),
+            imageVersion = prefs.chatBackgroundImageVersion(t).get(),
+            dim = prefs.chatBackgroundDim(t).get(),
+            blur = prefs.chatBackgroundBlur(t).get(),
+            focusX = prefs.chatBackgroundFocusX(t).get(),
+            focusY = prefs.chatBackgroundFocusY(t).get(),
+            zoom = prefs.chatBackgroundZoom(t).get(),
+            luma = prefs.chatBackgroundLuma(t).get(),
+            seed = prefs.chatBackgroundSeed(t).get(),
+            autoDim = prefs.chatBackgroundAutoDim(t).get(),
+            matchColors = prefs.chatBackgroundMatchColors(t).get()
+        )
+    }
 
     /** Blocking; call on Schedulers.io(). Returns null on success. */
-    fun importImage(uri: Uri): ChatBackgroundImportError? {
+    fun importImage(uri: Uri, threadId: Long = 0): ChatBackgroundImportError? {
         if (!UriSafety.isSafeIncomingAttachment(uri, context)) return ChatBackgroundImportError.UNSAFE_URI
 
-        var input: File? = null
-        var output: File? = null
-        return try {
-            ChatBackgroundImportGuard.run {
-                checkSize(uri)
-                val temp = File.createTempFile("chat_bg_", ".tmp", context.cacheDir)
-                input = temp
-                copyCapped(uri, temp)
+        val t = maxOf(threadId, 0L)
+        return synchronized(lockFor(t)) {
+            var input: File? = null
+            var output: File? = null
+            try {
+                ChatBackgroundImportGuard.run {
+                    checkSize(uri)
+                    val temp = File.createTempFile("chat_bg_", ".tmp", context.cacheDir)
+                    input = temp
+                    copyCapped(uri, temp)
 
-                val bitmap = decode(temp)
-                val tempOutput = File(directory, "global.jpg.tmp")
-                try {
-                    directory.mkdirs()
-                    output = tempOutput
-                    FileOutputStream(tempOutput).use { out ->
-                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ChatBackgroundImagePolicy.JPEG_QUALITY, out)) {
-                            throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
+                    val bitmap = decode(temp)
+                    val stats: ImageStatsResult
+                    val tempOutput = File(directory, ChatBackgroundFiles.fileName(t) + ".tmp")
+                    try {
+                        stats = statsOf(bitmap)
+                        directory.mkdirs()
+                        output = tempOutput
+                        FileOutputStream(tempOutput).use { out ->
+                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ChatBackgroundImagePolicy.JPEG_QUALITY, out)) {
+                                throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
+                            }
                         }
+                    } finally {
+                        bitmap.recycle()
                     }
-                } finally {
-                    bitmap.recycle()
-                }
 
-                val target = imageFile()
-                if (!tempOutput.renameTo(target)) {
-                    target.delete()
-                    if (!tempOutput.renameTo(target)) throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
-                }
+                    val target = imageFile(t)
+                    if (!tempOutput.renameTo(target)) {
+                        target.delete()
+                        if (!tempOutput.renameTo(target)) throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
+                    }
 
-                prefs.chatBackgroundImageVersion.set(System.currentTimeMillis())
-                prefs.chatBackground.set(Preferences.CHAT_BG_IMAGE)
-                null
+                    prefs.chatBackgroundLuma(t).set(stats.meanLuma)
+                    prefs.chatBackgroundSeed(t).set(stats.seed)
+                    prefs.chatBackgroundFocusX(t).set(0.5f)
+                    prefs.chatBackgroundFocusY(t).set(0.5f)
+                    prefs.chatBackgroundZoom(t).set(Preferences.CHAT_BG_ZOOM_MIN)
+                    prefs.chatBackgroundImageVersion(t).set(System.currentTimeMillis())
+                    prefs.chatBackground(t).set(Preferences.CHAT_BG_IMAGE)
+                    null
+                }
+            } finally {
+                input?.delete()
+                output?.delete()
             }
-        } finally {
-            input?.delete()
-            output?.delete()
         }
     }
 
-    fun clearImage() {
-        imageFile().delete()
-        if (prefs.chatBackground.get() == Preferences.CHAT_BG_IMAGE) {
-            prefs.chatBackground.set(Preferences.CHAT_BG_NONE)
+    /** Blocking; call on Schedulers.io(). Computes luma and seed for an image that has none (e.g. imported by M1). */
+    fun ensureStats(threadId: Long) {
+        val t = maxOf(threadId, 0L)
+        synchronized(lockFor(t)) {
+            val file = imageFile(t)
+            if (!ImageStats.needsCompute(prefs.chatBackgroundLuma(t).get(), file.isFile)) return
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= STATS_EDGE) sample *= 2
+                val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?: return
+                try {
+                    val stats = statsOf(bitmap)
+                    prefs.chatBackgroundLuma(t).set(stats.meanLuma)
+                    prefs.chatBackgroundSeed(t).set(stats.seed)
+                } finally {
+                    bitmap.recycle()
+                }
+            } catch (e: Exception) {
+                Timber.w("chat background stats failed for thread %d", t)
+            } catch (e: OutOfMemoryError) {
+                Timber.w("chat background stats ran out of memory for thread %d", t)
+            }
+        }
+    }
+
+    /** Deletes the image; an Image mode falls back to None (global) or Inherit (thread). */
+    fun clearImage(threadId: Long = 0) {
+        val t = maxOf(threadId, 0L)
+        synchronized(lockFor(t)) {
+            imageFile(t).delete()
+            prefs.chatBackgroundLuma(t).delete()
+            prefs.chatBackgroundSeed(t).delete()
+            val mode = prefs.chatBackground(t)
+            if (mode.get() == Preferences.CHAT_BG_IMAGE) {
+                mode.set(if (t == 0L) Preferences.CHAT_BG_NONE else Preferences.CHAT_BG_INHERIT)
+            }
+        }
+    }
+
+    /** Drops every per-thread value and the thread's image so the chat follows the global background again. */
+    fun resetToGlobal(threadId: Long) {
+        if (threadId > 0) deleteForThreads(listOf(threadId))
+    }
+
+    override fun deleteForThreads(threadIds: Collection<Long>) {
+        for (id in threadIds.filter { it > 0 }.distinct()) {
+            synchronized(lockFor(id)) {
+                imageFile(id).delete()
+                File(directory, ChatBackgroundFiles.fileName(id) + ".tmp").delete()
+                perThreadPreferences(id).forEach { it.delete() }
+            }
+        }
+    }
+
+    /** Deletes the images of threads in neither Realm nor the telephony provider, and stale temp files. */
+    fun sweep(realmThreadIds: Set<Long>, providerThreadIds: Set<Long>?) {
+        val names = directory.list()?.toList() ?: return
+        val orphanIds = ChatBackgroundFiles.orphans(names, realmThreadIds, providerThreadIds)
+            .mapNotNull { ChatBackgroundFiles.threadIdOf(it) }
+        deleteForThreads(orphanIds)
+
+        val temps = directory.listFiles()?.map { it.name to it.lastModified() } ?: return
+        ChatBackgroundFiles.staleTemps(temps, System.currentTimeMillis()).forEach { File(directory, it).delete() }
+    }
+
+    private fun perThreadPreferences(t: Long) = listOf(
+        prefs.chatBackground(t), prefs.chatBackgroundColor(t), prefs.chatBackgroundImageVersion(t),
+        prefs.chatBackgroundDim(t), prefs.chatBackgroundBlur(t), prefs.chatBackgroundFocusX(t),
+        prefs.chatBackgroundFocusY(t), prefs.chatBackgroundZoom(t), prefs.chatBackgroundLuma(t),
+        prefs.chatBackgroundSeed(t), prefs.chatBackgroundAutoDim(t), prefs.chatBackgroundMatchColors(t)
+    )
+
+    /** ImageStats on a 64x64 copy of [bitmap]; [bitmap] is left untouched. */
+    private fun statsOf(bitmap: Bitmap): ImageStatsResult {
+        val small = Bitmap.createScaledBitmap(bitmap, STATS_EDGE, STATS_EDGE, true)
+        try {
+            val pixels = IntArray(STATS_EDGE * STATS_EDGE)
+            small.getPixels(pixels, 0, STATS_EDGE, 0, 0, STATS_EDGE, STATS_EDGE)
+            return ImageStats.compute(pixels)
+        } finally {
+            if (small !== bitmap) small.recycle()
         }
     }
 

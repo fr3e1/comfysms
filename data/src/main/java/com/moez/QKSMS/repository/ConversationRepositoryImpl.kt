@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.repository
 
 import android.content.ContentUris
 import android.content.Context
+import android.provider.Telephony
 import dev.octoshrimpy.quik.compat.TelephonyCompat
 import dev.octoshrimpy.quik.extensions.anyOf
 import dev.octoshrimpy.quik.extensions.asObservable
@@ -478,6 +479,25 @@ class ConversationRepositoryImpl @Inject constructor(
                 null,
                 null
             )
+        }
+    }
+
+    override fun getAllThreadIds(): Set<Long> {
+        return Realm.getDefaultInstance().use { realm ->
+            realm.where(Conversation::class.java).findAll().map { it.id }.toSet()
+        }
+    }
+
+    override fun getTelephonyThreadIds(): Set<Long>? {
+        return try {
+            cursorToConversation.getConversationsCursor()?.use { cursor ->
+                val column = cursor.getColumnIndexOrThrow(Telephony.Threads._ID)
+                val ids = mutableSetOf<Long>()
+                while (cursor.moveToNext()) ids.add(cursor.getLong(column))
+                ids.toSet()
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 
