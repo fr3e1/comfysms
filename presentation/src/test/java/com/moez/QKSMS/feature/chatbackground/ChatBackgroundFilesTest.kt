@@ -91,4 +91,19 @@ class ChatBackgroundFilesTest {
         )
         assertEquals(listOf("thread_1.jpg.tmp"), ChatBackgroundFiles.staleTemps(files, now))
     }
+
+    @Test fun staleImportCopiesAreSwept() {
+        val now = 10_000_000L
+        val files = listOf(
+            "chat_bg_123456.tmp" to now - ChatBackgroundFiles.TEMP_MAX_AGE_MS - 1,
+            "chat_bg_999.tmp" to now - 1,
+            "chat_bg_1.jpg" to 0L
+        )
+        assertEquals(listOf("chat_bg_123456.tmp"), ChatBackgroundFiles.staleTemps(files, now))
+    }
+
+    @Test fun settledSkipsFilesWrittenDuringTheSweep() {
+        val files = listOf("thread_1.jpg" to 100L, "thread_2.jpg" to 500L, "thread_3.jpg" to 501L)
+        assertEquals(listOf("thread_1.jpg"), ChatBackgroundFiles.settled(files, 500L))
+    }
 }

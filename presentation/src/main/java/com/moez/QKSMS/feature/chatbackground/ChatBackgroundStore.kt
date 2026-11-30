@@ -30,6 +30,7 @@ import android.provider.OpenableColumns
 import dev.octoshrimpy.quik.common.security.UriSafety
 import dev.octoshrimpy.quik.common.security.isSafeIncomingAttachment
 import dev.octoshrimpy.quik.manager.ChatBackgroundCleaner
+import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.util.Preferences
 import timber.log.Timber
 import java.io.File
@@ -69,7 +70,8 @@ object ChatBackgroundImportGuard {
 @Singleton
 class ChatBackgroundStore @Inject constructor(
     private val context: Context,
-    private val prefs: Preferences
+    private val prefs: Preferences,
+    private val conversationRepo: ConversationRepository
 ) : ChatBackgroundCleaner {
 
     companion object {
@@ -78,7 +80,12 @@ class ChatBackgroundStore @Inject constructor(
 
     private val directory: File get() = File(context.filesDir, ChatBackgroundFiles.DIR)
 
+    private val importDirectory: File get() = File(context.cacheDir, ChatBackgroundFiles.IMPORT_DIR)
+
     private val locks = ConcurrentHashMap<Long, Any>()
+
+    /** Fingerprint last confirmed against the thread's recipients in this process (skips repeated Realm lookups). */
+    private val verified = ConcurrentHashMap<Long, String>()
 
     private fun lockFor(threadId: Long): Any = locks.getOrPut(threadId) { Any() }
 
@@ -86,9 +93,13 @@ class ChatBackgroundStore @Inject constructor(
     fun imageFile(threadId: Long = 0): File =
         File(directory, ChatBackgroundFiles.fileName(maxOf(threadId, 0L)))
 
-    /** Raw values of one scope (threadId <= 0 = global). */
+    /**
+     * Raw values of one scope (threadId <= 0 = global). A thread whose recipients no longer match the ones recorded
+     * when its background was set (a reused thread id, L1) is cleaned first, so it reads as "use global".
+     */
     fun settings(threadId: Long): BackgroundSettings {
         val t = maxOf(threadId, 0L)
+        if (t > 0) validateThread(t)
         return BackgroundSettings(
             mode = prefs.chatBackground(t).get(),
             color = prefs.chatBackgroundColor(t).get(),
@@ -105,6 +116,31 @@ class ChatBackgroundStore @Inject constructor(
         )
     }
 
+    /**
+     * Checks the recipients fingerprint of [threadId]: a mismatch deletes the thread's image and keys and returns
+     * false; a thread with its own background but no fingerprint (set before L1) adopts the current one.
+     */
+    fun validateThread(threadId: Long): Boolean {
+        if (threadId <= 0) return true
+        val fingerprint = prefs.chatBackgroundFingerprint(threadId)
+        val stored = fingerprint.get()
+        if (stored.isNotEmpty() && verified[threadId] == stored) return true
+        if (stored.isEmpty() && prefs.chatBackground(threadId).get() == Preferences.CHAT_BG_INHERIT) return true
+
+        val current = currentFingerprint(threadId)
+        return when (RecipientFingerprint.decide(stored, current)) {
+            RecipientFingerprint.Decision.KEEP -> true.also { if (current != null) verified[threadId] = current }
+            RecipientFingerprint.Decision.ADOPT -> true.also { fingerprint.set(current!!); verified[threadId] = current }
+            RecipientFingerprint.Decision.MISMATCH -> false.also { deleteForThreads(listOf(threadId)) }
+        }
+    }
+
+    private fun currentFingerprint(threadId: Long): String? = try {
+        RecipientFingerprint.of(conversationRepo.getRecipientAddresses(threadId))
+    } catch (e: Exception) {
+        null
+    }
+
     /** Blocking; call on Schedulers.io(). Returns null on success. */
     fun importImage(uri: Uri, threadId: Long = 0): ChatBackgroundImportError? {
         if (!UriSafety.isSafeIncomingAttachment(uri, context)) return ChatBackgroundImportError.UNSAFE_URI
@@ -116,7 +152,8 @@ class ChatBackgroundStore @Inject constructor(
             try {
                 ChatBackgroundImportGuard.run {
                     checkSize(uri)
-                    val temp = File.createTempFile("chat_bg_", ".tmp", context.cacheDir)
+                    importDirectory.mkdirs()
+                    val temp = File.createTempFile(ChatBackgroundFiles.IMPORT_TEMP_PREFIX, ".tmp", importDirectory)
                     input = temp
                     copyCapped(uri, temp)
 
@@ -142,6 +179,11 @@ class ChatBackgroundStore @Inject constructor(
                         if (!tempOutput.renameTo(target)) throw ChatBackgroundImportFailure(ChatBackgroundImportError.IO)
                     }
 
+                    // the mode is written last so an open chat re-renders with every other value in place
+                    if (t > 0) currentFingerprint(t)?.let {
+                        prefs.chatBackgroundFingerprint(t).set(it)
+                        verified[t] = it
+                    }
                     prefs.chatBackgroundLuma(t).set(stats.meanLuma)
                     prefs.chatBackgroundSeed(t).set(stats.seed)
                     prefs.chatBackgroundFocusX(t).set(0.5f)
@@ -212,26 +254,35 @@ class ChatBackgroundStore @Inject constructor(
                 imageFile(id).delete()
                 File(directory, ChatBackgroundFiles.fileName(id) + ".tmp").delete()
                 perThreadPreferences(id).forEach { it.delete() }
+                verified.remove(id)
             }
+            locks.remove(id)
         }
     }
 
-    /** Deletes the images of threads in neither Realm nor the telephony provider, and stale temp files. */
-    fun sweep(realmThreadIds: Set<Long>, providerThreadIds: Set<Long>?) {
-        val names = directory.list()?.toList() ?: return
-        val orphanIds = ChatBackgroundFiles.orphans(names, realmThreadIds, providerThreadIds)
+    /**
+     * Deletes the images of threads in neither Realm nor the telephony provider, and stale temp files. Files
+     * modified at or after [sweepStartMillis] (take it before reading the id snapshots) are left alone (I1).
+     */
+    fun sweep(realmThreadIds: Set<Long>, providerThreadIds: Set<Long>?, sweepStartMillis: Long = System.currentTimeMillis()) {
+        val now = System.currentTimeMillis()
+        val files = directory.listFiles()?.map { it.name to it.lastModified() }.orEmpty()
+        val settled = ChatBackgroundFiles.settled(files, sweepStartMillis)
+        val orphanIds = ChatBackgroundFiles.orphans(settled, realmThreadIds, providerThreadIds)
             .mapNotNull { ChatBackgroundFiles.threadIdOf(it) }
         deleteForThreads(orphanIds)
 
-        val temps = directory.listFiles()?.map { it.name to it.lastModified() } ?: return
-        ChatBackgroundFiles.staleTemps(temps, System.currentTimeMillis()).forEach { File(directory, it).delete() }
+        ChatBackgroundFiles.staleTemps(files, now).forEach { File(directory, it).delete() }
+        val imports = importDirectory.listFiles()?.map { it.name to it.lastModified() }.orEmpty()
+        ChatBackgroundFiles.staleTemps(imports, now).forEach { File(importDirectory, it).delete() }
     }
 
     private fun perThreadPreferences(t: Long) = listOf(
         prefs.chatBackground(t), prefs.chatBackgroundColor(t), prefs.chatBackgroundImageVersion(t),
         prefs.chatBackgroundDim(t), prefs.chatBackgroundBlur(t), prefs.chatBackgroundFocusX(t),
         prefs.chatBackgroundFocusY(t), prefs.chatBackgroundZoom(t), prefs.chatBackgroundLuma(t),
-        prefs.chatBackgroundSeed(t), prefs.chatBackgroundAutoDim(t), prefs.chatBackgroundMatchColors(t)
+        prefs.chatBackgroundSeed(t), prefs.chatBackgroundAutoDim(t), prefs.chatBackgroundMatchColors(t),
+        prefs.chatBackgroundFingerprint(t)
     )
 
     /** ImageStats on a 64x64 copy of [bitmap]; [bitmap] is left untouched. */
@@ -292,13 +343,13 @@ class ChatBackgroundStore @Inject constructor(
         val decoded = BitmapFactory.decodeFile(file.path, options)
             ?: throw ChatBackgroundImportFailure(ChatBackgroundImportError.UNREADABLE)
 
-        val oriented = rotateUpright(decoded, file)
-        val (width, height) = ChatBackgroundImagePolicy.targetSize(oriented.width, oriented.height)
-        val scaled = if (width == oriented.width && height == oriented.height) oriented
-            else Bitmap.createScaledBitmap(oriented, width, height, true)
-        if (scaled !== oriented) oriented.recycle()
+        // downscale first, then rotate: the rotated copy is at most 2048 px, not the full decoded size
+        val (width, height) = ChatBackgroundImagePolicy.targetSize(decoded.width, decoded.height)
+        val scaled = if (width == decoded.width && height == decoded.height) decoded
+            else Bitmap.createScaledBitmap(decoded, width, height, true)
+        if (scaled !== decoded) decoded.recycle()
 
-        return flattenAlpha(scaled)
+        return flattenAlpha(rotateUpright(scaled, file))
     }
 
     private fun rotateUpright(bitmap: Bitmap, file: File): Bitmap {

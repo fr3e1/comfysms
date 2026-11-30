@@ -397,6 +397,10 @@ class Preferences @Inject constructor(
         }
     }
 
+    /** Per-thread only: hash of the thread's recipients when its background was set (L1); "" = none recorded. */
+    fun chatBackgroundFingerprint(threadId: Long): Preference<String> =
+        rxPrefs.getString("chatBackgroundFingerprint_$threadId", "")
+
     fun chatBackgroundMatchColors(threadId: Long = 0): Preference<Int> {
         val default = rxPrefs.getInteger("chatBackgroundMatchColors", TRISTATE_OFF)
 

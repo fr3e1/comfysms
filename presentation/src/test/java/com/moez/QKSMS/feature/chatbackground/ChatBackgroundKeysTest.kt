@@ -29,8 +29,10 @@ class ChatBackgroundKeysTest {
     @Test fun twelveGlobalAndTwelvePerThreadKeys() {
         assertEquals(12, ChatBackgroundKeys.globalKeys().size)
         assertEquals(12, ChatBackgroundKeys.globalKeys().toSet().size)
-        assertEquals(12, ChatBackgroundKeys.perThreadKeys(7).size)
-        assertEquals(ChatBackgroundKeys.globalKeys().map { "${it}_7" }, ChatBackgroundKeys.perThreadKeys(7))
+        assertEquals(13, ChatBackgroundKeys.perThreadKeys(7).size)
+        assertEquals(ChatBackgroundKeys.globalKeys().map { "${it}_7" } + "chatBackgroundFingerprint_7",
+            ChatBackgroundKeys.perThreadKeys(7))
+        assertFalse(ChatBackgroundKeys.globalKeys().any { it.contains("Fingerprint") })
         assertEquals("chatBackground", ChatBackgroundKeys.globalKeys().first())
         assertEquals("chatBackgroundMatchColors", ChatBackgroundKeys.globalKeys().last())
     }

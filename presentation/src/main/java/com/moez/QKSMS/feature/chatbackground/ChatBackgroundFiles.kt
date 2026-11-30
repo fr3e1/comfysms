@@ -53,10 +53,27 @@ object ChatBackgroundFiles {
         }
     }
 
-    /** Names ending ".jpg.tmp" whose lastModified is older than nowMillis - TEMP_MAX_AGE_MS. */
+    /** Import copy of the picked photo, created in cacheDir/IMPORT_DIR (L3). */
+    const val IMPORT_DIR = "chat_background_import"
+    const val IMPORT_TEMP_PREFIX = "chat_bg_"
+
+    /**
+     * Our temp files (".jpg.tmp" output, or "chat_bg_*.tmp" import copies) whose lastModified is older than
+     * nowMillis - TEMP_MAX_AGE_MS.
+     */
     fun staleTemps(files: List<Pair<String, Long>>, nowMillis: Long): List<String> =
-        files.filter { (name, modified) -> name.endsWith(".jpg.tmp") && modified < nowMillis - TEMP_MAX_AGE_MS }
+        files.filter { (name, modified) -> isOurTemp(name) && modified < nowMillis - TEMP_MAX_AGE_MS }
             .map { it.first }
+
+    private fun isOurTemp(name: String) =
+        name.endsWith(".jpg.tmp") || (name.startsWith(IMPORT_TEMP_PREFIX) && name.endsWith(".tmp"))
+
+    /**
+     * Sweep race guard (I1): names whose lastModified is before the moment the sweep took its id snapshots. A file
+     * written after that (a chat created during the sweep) is not judged against the older snapshots.
+     */
+    fun settled(files: List<Pair<String, Long>>, sweepStartMillis: Long): List<String> =
+        files.filter { it.second < sweepStartMillis }.map { it.first }
 }
 
 /** Exact preference keys of one background scope; never prefix matches (chatBackground_1 vs chatBackground_12). */
@@ -68,12 +85,15 @@ object ChatBackgroundKeys {
         "chatBackgroundLuma", "chatBackgroundSeed", "chatBackgroundAutoDim", "chatBackgroundMatchColors"
     )
 
+    /** Per-thread only: the recipients fingerprint (L1). */
+    private const val FINGERPRINT = "chatBackgroundFingerprint"
+
     /** The 12 global keys. */
     fun globalKeys(): List<String> = BASE_NAMES
 
-    /** The 12 per-thread keys for threadId > 0; empty otherwise. */
+    /** The 13 per-thread keys (12 settings + the fingerprint) for threadId > 0; empty otherwise. */
     fun perThreadKeys(threadId: Long): List<String> =
-        if (threadId > 0) BASE_NAMES.map { "${it}_$threadId" } else emptyList()
+        if (threadId > 0) (BASE_NAMES + FINGERPRINT).map { "${it}_$threadId" } else emptyList()
 
     /** true iff key is in globalKeys() or perThreadKeys(threadId) (threadId <= 0: global only). */
     fun isRelevant(key: String, threadId: Long): Boolean =

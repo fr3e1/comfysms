@@ -35,11 +35,17 @@ object ChatBackgroundImagePolicy {
     fun acceptDimensions(width: Int, height: Int): Boolean =
         width > 0 && height > 0 && max(width, height) <= MAX_SOURCE_EDGE_PX
 
-    /** Largest power of two s such that max(w, h) / s >= [MAX_EDGE_PX]; 1 for images below twice that. */
+    const val MAX_DECODE_PIXELS = 16_000_000L
+
+    /**
+     * Largest power of two s such that max(w, h) / s >= [MAX_EDGE_PX] (the decoded long edge stays below
+     * 2 x [MAX_EDGE_PX]), then raised until the decoded size is at most [MAX_DECODE_PIXELS] pixels.
+     */
     fun inSampleSize(width: Int, height: Int): Int {
         val longest = max(width, height)
         var sample = 1
         while (longest / (sample * 2) >= MAX_EDGE_PX) sample *= 2
+        while (width.toLong() / sample * (height.toLong() / sample) > MAX_DECODE_PIXELS) sample *= 2
         return sample
     }
 

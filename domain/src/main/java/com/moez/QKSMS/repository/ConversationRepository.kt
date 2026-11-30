@@ -98,6 +98,9 @@ interface ConversationRepository {
     /** Every Conversation id in Realm, archived included. */
     fun getAllThreadIds(): Set<Long>
 
+    /** Addresses of the recipients of a thread in Realm; empty if the thread is not known. */
+    fun getRecipientAddresses(threadId: Long): List<String>
+
     /** The thread ids in the telephony provider; null if the query is unavailable or fails. */
     fun getTelephonyThreadIds(): Set<Long>?
 

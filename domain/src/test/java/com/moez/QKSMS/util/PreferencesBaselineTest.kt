@@ -95,7 +95,8 @@ class PreferencesBaselineTest {
             "Float|chatBackgroundLuma_\$threadId|, CHAT_BG_LUMA_UNKNOWN",
             "Integer|chatBackgroundSeed_\$threadId|, CHAT_BG_SEED_NONE",
             "Integer|chatBackgroundAutoDim_\$threadId|, TRISTATE_INHERIT",
-            "Integer|chatBackgroundMatchColors_\$threadId|, TRISTATE_INHERIT"
+            "Integer|chatBackgroundMatchColors_\$threadId|, TRISTATE_INHERIT",
+            "String|chatBackgroundFingerprint_\$threadId|, \"\""
         )
         val expected = setOf(
             "Integer|themeSource|, if (Build.VERSION.SDK_INT >= 31) THEME_SOURCE_DYNAMIC else THEME_SOURCE_CUSTOM",
