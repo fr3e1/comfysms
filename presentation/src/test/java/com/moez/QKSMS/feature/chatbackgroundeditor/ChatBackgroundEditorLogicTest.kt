@@ -133,4 +133,43 @@ class ChatBackgroundEditorLogicTest {
         assertTrue(state.rows?.dim == true)
         assertFalse(state.rows?.resetToGlobal == true)
     }
+
+    @Test fun threadIdSurvivesTheArgsRoundTrip() {
+        val key = ChatBackgroundEditorLogic.ARG_THREAD_ID
+        val stored = mapOf(key to ChatBackgroundEditorLogic.encodeThreadId(42))
+        assertEquals(42L, ChatBackgroundEditorLogic.decodeThreadId(stored.containsKey(key), stored.getValue(key)))
+        assertEquals(0L, ChatBackgroundEditorLogic.decodeThreadId(true, ChatBackgroundEditorLogic.encodeThreadId(-8)))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun missingThreadIdFailsClosed() {
+        ChatBackgroundEditorLogic.decodeThreadId(false, 0)
+    }
+
+    @Test fun confirmationOnlyWhenAnImageWouldBeDropped() {
+        assertTrue(ChatBackgroundEditorLogic.needsDropConfirmation(Preferences.CHAT_BG_IMAGE, Preferences.CHAT_BG_NONE))
+        assertTrue(ChatBackgroundEditorLogic.needsDropConfirmation(Preferences.CHAT_BG_IMAGE, Preferences.CHAT_BG_INHERIT))
+        assertFalse(ChatBackgroundEditorLogic.needsDropConfirmation(Preferences.CHAT_BG_SOLID, Preferences.CHAT_BG_NONE))
+        assertFalse(ChatBackgroundEditorLogic.needsDropConfirmation(Preferences.CHAT_BG_IMAGE, Preferences.CHAT_BG_IMAGE))
+    }
+
+    @Test fun previewSampleSizeKeepsTheTargetResolution() {
+        assertEquals(1, ChatBackgroundEditorLogic.previewSampleSize(2048, 1536, 1500))
+        assertEquals(1, ChatBackgroundEditorLogic.previewSampleSize(2048, 1536, 2000))
+        assertEquals(2, ChatBackgroundEditorLogic.previewSampleSize(2048, 1536, 1024))
+        assertEquals(2, ChatBackgroundEditorLogic.previewSampleSize(2048, 1536, 600))
+        assertEquals(4, ChatBackgroundEditorLogic.previewSampleSize(2048, 1536, 500))
+        assertEquals(1, ChatBackgroundEditorLogic.previewSampleSize(300, 200, 1300))
+    }
+
+    @Test fun previewBlurScalesWithPreviewSize() {
+        assertEquals(0, ChatBackgroundEditorLogic.previewBlurRadius(0, 1300))
+        assertEquals(25, ChatBackgroundEditorLogic.previewBlurRadius(25, 1080))
+        assertEquals(1, ChatBackgroundEditorLogic.previewBlurRadius(1, 400))
+        assertTrue(ChatBackgroundEditorLogic.previewBlurRadius(10, 540) in 4..6)
+    }
+
+    @Test fun geometryTicksAreCappedAtOneFrame() {
+        assertTrue(ChatBackgroundEditorLogic.SLIDER_STEP_MS <= 16L)
+    }
 }
