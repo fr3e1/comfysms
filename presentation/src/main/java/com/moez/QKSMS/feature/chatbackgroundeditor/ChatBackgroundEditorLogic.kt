@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.feature.chatbackgroundeditor
 
+import dev.octoshrimpy.quik.feature.chatbackground.BackgroundCrop
 import dev.octoshrimpy.quik.util.Preferences
 import kotlin.math.roundToInt
 
@@ -38,8 +39,36 @@ data class EditorRows(
 object ChatBackgroundEditorLogic {
 
     const val SLIDER_STEP_MS = 16L
+    const val ARG_THREAD_ID = "threadId"
     const val ZOOM_PERCENT_MIN = 100
     const val ZOOM_PERCENT_MAX = 300
+
+    /** The value stored in the controller args for [threadId]. */
+    fun encodeThreadId(threadId: Long): Long = scopeId(threadId)
+
+    /** Reads the id back from the args. A missing id throws: a restored editor must never silently edit the global background. */
+    fun decodeThreadId(hasArg: Boolean, value: Long): Long {
+        check(hasArg) { "chat background editor restored without a thread id" }
+        return scopeId(value)
+    }
+
+    /** True when choosing [newMode] would delete the image this scope currently has. */
+    fun needsDropConfirmation(currentMode: Int, newMode: Int): Boolean =
+        currentMode == Preferences.CHAT_BG_IMAGE && dropsImage(newMode)
+
+    /** Largest power-of-two sample size that keeps the decoded long edge at or above [targetLongEdge]. */
+    fun previewSampleSize(width: Int, height: Int, targetLongEdge: Int): Int {
+        val longest = maxOf(width, height)
+        var sample = 1
+        while (targetLongEdge > 0 && longest / (sample * 2) >= targetLongEdge) sample *= 2
+        return sample
+    }
+
+    /** The blur radius on the 1/4-scale preview bitmap, scaled from the renderer's 1080 px long edge. */
+    fun previewBlurRadius(blur: Int, previewLongEdge: Int): Int {
+        if (blur <= 0) return 0
+        return maxOf(1, (blur.toLong() * previewLongEdge / BackgroundCrop.MAX_RENDER_LONG_EDGE).toInt())
+    }
 
     /** The scope the editor edits: 0 is the global background, a negative id is treated as 0 everywhere. */
     fun scopeId(threadId: Long): Long = maxOf(threadId, 0L)
