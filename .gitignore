@@ -62,3 +62,16 @@ config.yml
 
 __pycache__/
 *.pyc
+
+# release signing (never commit keys or passwords)
+*.keystore
+*.keystore.base64
+keystore.properties
+*.p12
+*.pk8
+# release outputs
+*.aab
+*.idsig
+release/
+presentation/release/
+presentation/fdroid/

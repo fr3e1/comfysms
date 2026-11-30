@@ -1,0 +1,23 @@
+ComfySMS is a private SMS and MMS app for Android with a Material 3 redesign, per-chat customization, gentle motion and security hardening. It is a fork of QUIK, itself a continuation of QKSMS.
+
+**Look and feel**
+
+* Theme: custom accent (QUIK palette or HSV picker) or Dynamic colour on Android 12+, plus a pure black (AMOLED) night mode.
+* Per-conversation colours and notification LED colour, globally or per chat.
+* Bubble styles: Rounded, Modern, Square or Pill, with custom or automatic incoming and outgoing colours.
+* Chat backgrounds: none, solid colour, gradient or image, globally or per chat. The editor offers drag, zoom, dim and blur, optional auto-dim and bubble colours matched to the image. Images come from the system photo picker.
+* Fonts and text size: Lato, system sans, serif, monospace or condensed, with a live sample.
+* Chat options: grouped, always-on or tap-to-show timestamps; avatar visibility and shape; Enter sends or adds a newline.
+* An animations switch that also respects the system animator scale, and a Material 3 conversation list with swipe actions.
+
+**Inherited from QUIK and QKSMS**
+
+SMS and MMS, scheduled messages, blocking and archiving, backup and restore, quick reply from notifications, attachments and text-to-speech.
+
+**Privacy and security**
+
+* No INTERNET permission, cleartext traffic disabled, and no network library, analytics or crash reporting.
+* No cloud backup (allowBackup is off). The in-app JSON backup is not encrypted, and the app warns about it.
+* Hardened entry points: the compose screen and the speak-threads receiver are not exported, shared URIs are checked, the MMS part provider is read-only, and PendingIntents are immutable except two allowlisted ones.
+
+ComfySMS is licensed under GPL-3.0. The application ID is app.comfysms, so it installs next to QUIK.

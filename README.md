@@ -54,8 +54,8 @@ export ANDROID_HOME=$HOME/Android/Sdk
 python3 -I tools/security/run_checks.py --skip S-DEPS    # static security checks
 ```
 
-Release builds are unsigned unless you supply your own keystore (`presentation/my-release-key.keystore`, alias
-`quik_release`, passwords in `.gradle/.gradlerc`). ComfySMS ships no signing key.
+Release builds are unsigned unless you supply your own key in a gitignored `keystore.properties` or `COMFYSMS_*` env
+vars; release builds produce one APK per ABI. ComfySMS ships no signing key. See [RELEASING.md](RELEASING.md).
 
 ## Privacy and security
 
