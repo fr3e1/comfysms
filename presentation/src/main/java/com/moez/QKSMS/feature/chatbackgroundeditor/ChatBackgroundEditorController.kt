@@ -21,9 +21,15 @@ package dev.octoshrimpy.quik.feature.chatbackgroundeditor
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PorterDuff
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -34,12 +40,9 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import com.bumptech.glide.Glide
-import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
-import com.bumptech.glide.request.target.Target
-import com.bumptech.glide.signature.ObjectKey
 import com.google.android.material.slider.Slider
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
@@ -54,7 +57,7 @@ import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
 import dev.octoshrimpy.quik.databinding.ChatBackgroundEditorControllerBinding
 import dev.octoshrimpy.quik.feature.chatbackground.AutoDim
 import dev.octoshrimpy.quik.feature.chatbackground.BackgroundCrop
-import dev.octoshrimpy.quik.feature.chatbackground.BackgroundTransformation
+import dev.octoshrimpy.quik.feature.chatbackground.BoxBlur
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundImportError
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundStore
@@ -67,6 +70,7 @@ import io.reactivex.disposables.CompositeDisposable
 import io.reactivex.rxkotlin.plusAssign
 import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.PublishSubject
+import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -76,12 +80,16 @@ import javax.inject.Inject
  * persisted when the finger lifts.
  */
 class ChatBackgroundEditorController(
-    threadId: Long = 0
+    args: Bundle
 ) : QkController<ChatBackgroundEditorControllerBinding, ChatBackgroundEditorView, ChatBackgroundEditorState, ChatBackgroundEditorPresenter>(),
     ChatBackgroundEditorView {
 
+    /** The thread id is stored in the controller args so a re-created controller edits the same chat (never the global one). */
+    constructor(threadId: Long) : this(bundleOf(ChatBackgroundEditorLogic.ARG_THREAD_ID to ChatBackgroundEditorLogic.encodeThreadId(threadId)))
+
     companion object {
         private const val REQUEST_PICK_IMAGE = 3201
+        private const val PREVIEW_MARGIN_DP = 144
     }
 
     @Inject override lateinit var presenter: ChatBackgroundEditorPresenter
@@ -92,7 +100,8 @@ class ChatBackgroundEditorController(
     @Inject lateinit var backgroundRenderer: ChatBackgroundRenderer
     @Inject lateinit var store: ChatBackgroundStore
 
-    override val threadId: Long = ChatBackgroundEditorLogic.scopeId(threadId)
+    override val threadId: Long = ChatBackgroundEditorLogic.decodeThreadId(
+        args.containsKey(ChatBackgroundEditorLogic.ARG_THREAD_ID), args.getLong(ChatBackgroundEditorLogic.ARG_THREAD_ID))
 
     private val modeSelected = PublishSubject.create<Int>()
     private val solidColorSelected = PublishSubject.create<Int>()
@@ -119,10 +128,17 @@ class ChatBackgroundEditorController(
     private var liveFocusX = 0.5f
     private var liveFocusY = 0.5f
     private var interactions = 0
-    private var liveGeometryKey: String? = null
+    private var liveActive = false
     private var imageWidth = 0
     private var imageHeight = 0
-    private var imageSizeFile: String? = null
+
+    /** The source decoded once at about the preview's size; dim/blur/zoom/pan are drawn from it while the user adjusts. */
+    private var previewSource: Bitmap? = null
+    private var previewSourceKey: String? = null
+    private var liveOut: Bitmap? = null
+    private var liveSmall: Bitmap? = null
+    private var liveDrawable: BitmapDrawable? = null
+    private val livePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var lastTouchX = 0f
     private var lastTouchY = 0f
 
@@ -130,6 +146,7 @@ class ChatBackgroundEditorController(
     private var viewReady = false
 
     init {
+        this.args.putAll(args)
         appComponent.inject(this)
         retainViewMode = RetainViewMode.RETAIN_DETACH
     }
@@ -184,6 +201,14 @@ class ChatBackgroundEditorController(
     override fun onDestroyView(view: View) {
         viewReady = false
         viewDisposables.clear()
+        Glide.with(binding.previewBackground).clear(binding.previewBackground)
+        binding.previewBackground.setImageDrawable(null)
+        releaseLiveBitmaps()
+        previewSourceKey = null
+        liveActive = false
+        interactions = 0
+        imageWidth = 0
+        imageHeight = 0
         super.onDestroyView(view)
     }
 
@@ -240,7 +265,7 @@ class ChatBackgroundEditorController(
             syncSliders()
         }
 
-        loadImageSize(effective.sourceThreadId, rows.dim)
+        loadPreviewSource(effective.sourceThreadId, rows.dim)
         renderSettled()
     }
 
@@ -258,27 +283,70 @@ class ChatBackgroundEditorController(
         binding.zoomLabel.text = context.getString(R.string.comfy_bgeditor_zoom_value, ChatBackgroundEditorLogic.zoomToPercent(liveZoom))
     }
 
-    /** The image's pixel size, needed to turn a drag in preview pixels into a focus change. Read off the main thread. */
-    private fun loadImageSize(sourceThreadId: Long, imageScope: Boolean) {
+    /** The preview's pixel size: the card width and the window aspect, the same for the live bitmap and the decode target. */
+    private fun previewPixelSize(): Pair<Int, Int> {
+        val metrics = binding.root.resources.displayMetrics
+        val (renderW, renderH) = BackgroundCrop.renderSize(metrics.widthPixels, metrics.heightPixels)
+        val width = maxOf(1, metrics.widthPixels - (PREVIEW_MARGIN_DP * metrics.density).toInt())
+        return width to maxOf(1, (width.toLong() * renderH / renderW).toInt())
+    }
+
+    /** Decodes the image once (off the main thread) at about the preview's size; replaced only when the image changes. */
+    private fun loadPreviewSource(sourceThreadId: Long, imageScope: Boolean) {
         if (!imageScope) return
         val file = store.imageFile(sourceThreadId)
         val key = "${file.name}:${state.scope.imageVersion}"
-        if (key == imageSizeFile) return
-        imageSizeFile = key
-        viewDisposables += Observable.fromCallable {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, options)
-            options.outWidth to options.outHeight
-        }
+        if (key == previewSourceKey) return
+        previewSourceKey = key
+        val (previewW, previewH) = previewPixelSize()
+        viewDisposables += Observable.fromCallable { decodeForPreview(file, maxOf(previewW, previewH)) }
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
-            .subscribe({ (w, h) -> imageWidth = w; imageHeight = h }, { imageWidth = 0; imageHeight = 0 })
+            .subscribe({ decoded ->
+                if (!viewReady || key != previewSourceKey) {
+                    decoded.bitmap.recycle()
+                    return@subscribe
+                }
+                previewSource?.recycle()
+                previewSource = decoded.bitmap
+                imageWidth = decoded.width
+                imageHeight = decoded.height
+            }, {
+                previewSource = null
+                imageWidth = 0
+                imageHeight = 0
+            })
+    }
+
+    private class DecodedPreview(val bitmap: Bitmap, val width: Int, val height: Int)
+
+    private fun decodeForPreview(file: File, targetLongEdge: Int): DecodedPreview {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        require(width > 0 && height > 0) { "unreadable background" }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = ChatBackgroundEditorLogic.previewSampleSize(width, height, targetLongEdge)
+        }
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(file.path, options)) { "unreadable background" }
+        return DecodedPreview(bitmap, width, height)
+    }
+
+    private fun releaseLiveBitmaps() {
+        previewSource?.recycle()
+        previewSource = null
+        liveDrawable = null
+        liveOut?.recycle()
+        liveOut = null
+        liveSmall?.recycle()
+        liveSmall = null
     }
 
     /** Draws the preview from the persisted settings: exactly what the chat shows. */
     private fun renderSettled() {
         if (!viewReady) return
-        liveGeometryKey = null
+        liveActive = false
         val theme = colors.theme()
         val context = binding.root.context
         val isRtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -297,30 +365,43 @@ class ChatBackgroundEditorController(
         backgroundRenderer.apply(binding.previewBackground, theme, threadId)
     }
 
-    /** Draws the preview from the local (not yet persisted) values; a dim-only change just updates the overlay. */
+    /**
+     * Draws the preview from the local (not yet persisted) values, from the once-decoded preview-sized source: crop,
+     * optional blur (1/4 scale box blur, radius scaled to the preview size) and the dim overlay. No decode per tick.
+     */
     private fun renderLive() {
         if (!viewReady) return
         val effective = state.effective ?: return
-        if (effective.mode != Preferences.CHAT_BG_IMAGE) return
-        val file = store.imageFile(effective.sourceThreadId)
-        if (!file.isFile) return
+        val source = previewSource ?: return
+        if (effective.mode != Preferences.CHAT_BG_IMAGE || source.isRecycled) return
 
         val preview = binding.previewBackground
-        val geometryKey = "$liveFocusX:$liveFocusY:$liveZoom:$liveBlur"
-        if (geometryKey != liveGeometryKey) {
-            liveGeometryKey = geometryKey
-            val metrics = preview.resources.displayMetrics
-            val (renderW, renderH) = BackgroundCrop.renderSize(metrics.widthPixels, metrics.heightPixels)
-            Glide.with(preview)
-                .asBitmap()
-                .load(file)
-                .downsample(DownsampleStrategy.NONE)
-                .override(Target.SIZE_ORIGINAL)
-                .transform(BackgroundTransformation(liveFocusX, liveFocusY, liveZoom, liveBlur, renderW, renderH))
-                .signature(ObjectKey("live:${effective.imageVersion}:$geometryKey:$renderW:$renderH"))
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
-                .into(preview)
+        val (outW, outH) = previewPixelSize()
+        val out = liveOut ?: Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).also { liveOut = it }
+        val crop = BackgroundCrop.sourceRect(source.width, source.height, out.width, out.height, liveFocusX, liveFocusY, liveZoom)
+        val canvas = Canvas(out)
+        canvas.drawBitmap(source, Rect(crop.left, crop.top, crop.right, crop.bottom), Rect(0, 0, out.width, out.height), livePaint)
+
+        if (liveBlur > 0) {
+            val smallW = maxOf(1, out.width / 4)
+            val smallH = maxOf(1, out.height / 4)
+            val small = liveSmall ?: Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888).also { liveSmall = it }
+            Canvas(small).drawBitmap(out, null, Rect(0, 0, small.width, small.height), livePaint)
+            val pixels = IntArray(small.width * small.height)
+            small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+            val radius = ChatBackgroundEditorLogic.previewBlurRadius(liveBlur, maxOf(out.width, out.height))
+            small.setPixels(BoxBlur.blur(pixels, small.width, small.height, radius), 0, small.width, 0, 0, small.width, small.height)
+            canvas.drawBitmap(small, null, Rect(0, 0, out.width, out.height), livePaint)
         }
+
+        if (!liveActive) {
+            liveActive = true
+            Glide.with(preview).clear(preview)
+            val drawable = liveDrawable ?: BitmapDrawable(preview.resources, out).also { liveDrawable = it }
+            preview.setImageDrawable(drawable)
+            preview.visibility = View.VISIBLE
+        }
+        liveDrawable?.invalidateSelf()
         val percent = AutoDim.totalPercent(liveDim, effective.luma, effective.autoDim)
         preview.setColorFilter(Color.argb(AutoDim.overlayAlpha(percent), 0, 0, 0), PorterDuff.Mode.SRC_ATOP)
     }
@@ -433,11 +514,26 @@ class ChatBackgroundEditorController(
                 when (val mode = modes[which]) {
                     Preferences.CHAT_BG_SOLID -> ChatStyleColorDialog.show(
                         activity, R.string.comfy_chat_bg_solid, ChatStyleColorDialog.backgroundPalette(colors),
-                        state.scope.color, false, solidColorSelected::onNext)
+                        state.scope.color, false) { color -> confirmDroppingImage(mode) { solidColorSelected.onNext(color) } }
                     Preferences.CHAT_BG_IMAGE -> pickImage()
-                    else -> modeSelected.onNext(mode)
+                    else -> confirmDroppingImage(mode) { modeSelected.onNext(mode) }
                 }
             }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Leaving Image mode deletes the stored image, so ask first when this scope has one. */
+    private fun confirmDroppingImage(newMode: Int, proceed: () -> Unit) {
+        val activity = activity
+        if (activity == null || !ChatBackgroundEditorLogic.needsDropConfirmation(state.scope.mode, newMode)) {
+            proceed()
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.comfy_bgeditor_drop_image_title)
+            .setMessage(R.string.comfy_bgeditor_drop_image_message)
+            .setPositiveButton(R.string.comfy_bgeditor_drop_image_confirm) { _, _ -> proceed() }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }

@@ -42,4 +42,7 @@
     <string name="comfy_bgeditor_sample_incoming">Incoming sample message</string>
     <string name="comfy_bgeditor_sample_outgoing">Outgoing sample message</string>
     <string name="comfy_chat_style_match_hint">Bubble colours follow the background in chats with an image</string>
+    <string name="comfy_bgeditor_drop_image_title">Remove the image?</string>
+    <string name="comfy_bgeditor_drop_image_message">Changing the background type deletes the current image.</string>
+    <string name="comfy_bgeditor_drop_image_confirm">Remove</string>
 </resources>
