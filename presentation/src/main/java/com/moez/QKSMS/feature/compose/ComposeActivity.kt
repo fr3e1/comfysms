@@ -352,12 +352,11 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             // of its (or the global) background prefs change. The view has the fixed window height, so the
             // keyboard resizing the list only changes how much of it is visible, not the crop (ADR-043).
             binding.chatBackground.updateLayoutParams { height = resources.displayMetrics.heightPixels }
-            // the content view's top is below the status bar; shift the view up so its top is the window top,
-            // which is what the editor preview shows
-            binding.contentView.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                val location = IntArray(2)
-                v.getLocationInWindow(location)
-                binding.chatBackground.translationY = -location[1].toFloat()
+            // the content view is padded by the system-bar insets and the view is constrained inside that padding;
+            // its layout top is therefore the status-bar inset. Shifting it up by its own layout top puts the view at
+            // the window top, the frame the editor preview uses. Runs whenever the insets move the view.
+            binding.chatBackground.addOnLayoutChangeListener { v, _, top, _, _, _, _, _, _ ->
+                v.translationY = -top.toFloat()
             }
             var shownKey: String? = null
             // fed by render() with the real thread id: nothing is applied before it is known, so a chat never
