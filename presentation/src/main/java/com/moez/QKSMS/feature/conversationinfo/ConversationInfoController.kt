@@ -18,10 +18,12 @@
  */
 package dev.octoshrimpy.quik.feature.conversationinfo
 
+import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
+import androidx.core.os.bundleOf
 import androidx.recyclerview.widget.GridLayoutManager
 import com.bluelinelabs.conductor.RouterTransaction
 import com.uber.autodispose.android.lifecycle.scope
@@ -44,9 +46,19 @@ import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import javax.inject.Inject
 
+/** The thread id lives in the controller args, so a controller Conductor re-creates keeps showing the same chat. */
 class ConversationInfoController(
-    val threadId: Long = 0
+    args: Bundle
 ) : QkController<ConversationInfoControllerBinding, ConversationInfoView, ConversationInfoState, ConversationInfoPresenter>(), ConversationInfoView {
+
+    constructor(threadId: Long) : this(bundleOf(ARG_THREAD_ID to threadId))
+
+    companion object {
+        private const val ARG_THREAD_ID = "threadId"
+    }
+
+    val threadId: Long = requireNotNull(args.takeIf { it.containsKey(ARG_THREAD_ID) }) { "threadId missing" }
+            .getLong(ARG_THREAD_ID)
 
     override fun inflateBinding(inflater: LayoutInflater, container: ViewGroup): ConversationInfoControllerBinding =
         ConversationInfoControllerBinding.inflate(inflater, container, false)
@@ -65,6 +77,7 @@ class ConversationInfoController(
     private val confirmDeleteSubject: Subject<Unit> = PublishSubject.create()
 
     init {
+        this.args.putAll(args)
         appComponent
                 .conversationInfoBuilder()
                 .conversationInfoModule(ConversationInfoModule(this))
