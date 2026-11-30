@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ComfySMS banner. Original artwork by ComfySMS contributors, GPL-3.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C5F0F5"/>
+      <stop offset="0.55" stop-color="#CDE7EC"/>
+      <stop offset="1" stop-color="#DAE2FF"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FD8EB"/>
+      <stop offset="1" stop-color="#0097A7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <circle cx="1150" cy="90" r="210" fill="#FFFFFF" opacity="0.35"/>
+  <circle cx="120" cy="600" r="170" fill="#FFFFFF" opacity="0.3"/>
+  <!-- Speech-bubble mark -->
+  <g transform="translate(150 190)">
+    <rect x="0" y="0" width="260" height="200" rx="64" fill="url(#mark)"/>
+    <path d="M60 180 L40 262 L130 196 Z" fill="#0097A7"/>
+    <circle cx="80" cy="100" r="18" fill="#FFFFFF"/>
+    <circle cx="130" cy="100" r="18" fill="#FFFFFF"/>
+    <circle cx="180" cy="100" r="18" fill="#FFFFFF"/>
+  </g>
+  <text x="480" y="320" font-family="Lato, 'Noto Sans', 'DejaVu Sans', sans-serif" font-weight="700"
+        font-size="124" fill="#001F23">ComfySMS</text>
+  <text x="484" y="395" font-family="Lato, 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="44"
+        fill="#3F484A">Comfy, private, customizable SMS</text>
+</svg>
