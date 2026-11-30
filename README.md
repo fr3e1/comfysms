@@ -28,8 +28,25 @@ ComfySMS-specific customization (Settings, and each conversation's Details scree
 - **Per-conversation colours:** each conversation can have its own accent colour.
 - **Bubble styles:** Rounded, Modern, Square or Pill, with custom or automatic incoming and outgoing colours. The text
   colour is chosen for contrast.
-- **Chat background:** none, a solid colour, a gradient that fades from the theme colour, or an image. Images up to
-  20 MB are imported, re-encoded as JPEG (longest side 2048 px) and stored in the app's private files folder.
+- **Chat background:** none, a solid colour, a gradient that fades from the theme colour, or an image.
+  - **Global:** Settings → Chat style → Background.
+  - **Per chat:** open the conversation's Details screen and tap **Chat background**. A chat can use the global
+    background or its own; the editor's **Background type** row switches between them, and **Reset to global** removes
+    the chat's own image and settings.
+  - **Image editor:** drag the preview to reposition the image, and use the sliders for **Zoom** (100–300%),
+    **Dim** (0–80%) and **Blur** (0–25).
+  - **Auto dim for readability** (off by default): darkens bright images more, by up to 40 percentage points, with the
+    total dim capped at 80%.
+  - **Match bubble colours** (off by default): incoming and outgoing bubbles take tones from the image. Both switches are
+    global; each chat can choose *Same as global*, *Off* or *On*.
+  - **Picking an image:** the system photo picker is used, so ComfySMS requests no storage permission for it. Images up
+    to 20 MB are accepted; larger files, unreadable files, unsupported dimensions (longest edge above 16384 px) and
+    failed saves are refused with a message. Accepted images are stored as JPEG (longest edge 2048 px) in the app's
+    private files folder. Blur, dim and zoom are applied when the background is drawn, at most 1080 px on the long edge.
+  - **Lifecycle:** a deleted conversation's image and its per-chat settings are removed with it. An image whose
+    conversation is gone from both the app and the system messages is swept after a completed sync.
+  - **Backups:** backgrounds are not included in the JSON backup or in Android backup. After a restore or on a new phone,
+    set them again.
 - **Fonts and text size:** Lato (default), system sans, serif, monospace or condensed, plus QUIK's text sizes. Settings
   shows a live sample line for the chosen font and size.
 - **Timestamps:** grouped, always shown, or shown on tap.
@@ -199,6 +216,9 @@ keyboard. Its unit tests: `python3 -I -m unittest discover -s tools/qa -p 'test_
   conversation.
 - **No in-place upgrade from QUIK:** ComfySMS has a different application ID, so it installs beside QUIK rather than
   replacing it.
+- **Chat background picker on Android 6–12L (API 23–32):** the photo picker and its fallback were tested only on API 36.
+  Behaviour on older devices is a known gap.
+- **Chat backgrounds are not backed up.** They must be set again after a restore or on a new phone.
 - **Animations switch:** a few layout animations are set in XML or at runtime and ignore the switch: the main toolbar,
   the contacts screen, the HSV colour picker, and the message-utilities screen. They still run when Animations is off.
 - **Bubble preview in the per-conversation colour picker** is not built (ADR-030). The Chat style screen is the only
