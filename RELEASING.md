@@ -67,3 +67,19 @@ GitHub release exists. Fields:
 - **Anti-features:** none known (no network access, no trackers, no non-free dependencies).
 - **AI tools usage:** fill in honestly (tools, extent, what they were used for).
 - **Further notices:** I am the developer. It is a maintained fork; credits to QUIK and QKSMS are in the About screen.
+
+## 5. Self-hosted F-Droid repo
+
+The repo lives in `~/github/fr3e1/comfysms-fdroid` (public output only; its `config.yml` and the repo signing key
+`~/.local/share/comfysms-fdroid/keystore.p12` are gitignored and must be backed up offline like the app key).
+It is served by GitHub Pages from `main` at <https://fr3e1.github.io/comfysms-fdroid/repo>.
+
+```bash
+scripts/release.sh 4.3.7-comfy.2                  # signed per-ABI APKs, commit + tag (no push)
+~/github/fr3e1/comfysms-fdroid/publish.sh         # copy APKs, sync fastlane metadata, fdroid update, QR (no push)
+cd ~/github/fr3e1/comfysms-fdroid && git add -A && git commit -m "Publish ComfySMS 4.3.7-comfy.2"
+git push origin main                              # Pages (Settings > Pages: deploy from branch main, / root)
+```
+
+`publish.sh` takes an APK directory or files as an argument, needs `fdroidserver` (`pipx install fdroidserver`) and
+prints the repo fingerprint. Users add the repo with the link or QR code in that repo's README.
