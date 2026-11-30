@@ -62,7 +62,8 @@ class ChatBackgroundSweeper @Inject constructor(
 
     private fun sweep() {
         try {
-            store.sweep(conversationRepo.getAllThreadIds(), conversationRepo.getTelephonyThreadIds())
+            val started = System.currentTimeMillis()
+            store.sweep(conversationRepo.getAllThreadIds(), conversationRepo.getTelephonyThreadIds(), started)
         } catch (e: Exception) {
             Timber.w(e, "chat background sweep failed")
         }

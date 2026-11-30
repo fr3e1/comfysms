@@ -488,6 +488,13 @@ class ConversationRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun getRecipientAddresses(threadId: Long): List<String> {
+        return Realm.getDefaultInstance().use { realm ->
+            realm.where(Conversation::class.java).equalTo("id", threadId).findFirst()
+                ?.recipients?.map { it.address } ?: emptyList()
+        }
+    }
+
     override fun getTelephonyThreadIds(): Set<Long>? {
         return try {
             cursorToConversation.getConversationsCursor()?.use { cursor ->

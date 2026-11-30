@@ -48,11 +48,19 @@ class ChatBackgroundImagePolicyTest {
     @Test fun inSampleSize() {
         assertEquals(1, ChatBackgroundImagePolicy.inSampleSize(100, 100))
         assertEquals(1, ChatBackgroundImagePolicy.inSampleSize(2048, 10))
-        assertEquals(1, ChatBackgroundImagePolicy.inSampleSize(4095, 4095))
+        assertEquals(1, ChatBackgroundImagePolicy.inSampleSize(4095, 3900))    // 15.97 MP, under the pixel cap
+        assertEquals(2, ChatBackgroundImagePolicy.inSampleSize(4095, 4095))    // 16.8 MP: pixel cap
         assertEquals(2, ChatBackgroundImagePolicy.inSampleSize(4096, 100))
         assertEquals(2, ChatBackgroundImagePolicy.inSampleSize(100, 8191))
         assertEquals(4, ChatBackgroundImagePolicy.inSampleSize(8192, 8192))
         assertEquals(8, ChatBackgroundImagePolicy.inSampleSize(16384, 1))
+        assertEquals(8, ChatBackgroundImagePolicy.inSampleSize(16384, 16384))
+        assertEquals(2, ChatBackgroundImagePolicy.inSampleSize(4096, 4096))
+        for ((w, h) in listOf(4095 to 4095, 4096 to 4096, 16384 to 16384, 16384 to 100, 9000 to 7000)) {
+            val s = ChatBackgroundImagePolicy.inSampleSize(w, h)
+            assertTrue(maxOf(w, h) / s < 2 * ChatBackgroundImagePolicy.MAX_EDGE_PX)
+            assertTrue((w / s).toLong() * (h / s) <= ChatBackgroundImagePolicy.MAX_DECODE_PIXELS)
+        }
     }
 
     @Test fun targetSize_does_not_upscale() {
