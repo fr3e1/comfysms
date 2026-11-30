@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.feature.compose
 
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -65,6 +66,7 @@ import dev.octoshrimpy.quik.extensions.isText
 import dev.octoshrimpy.quik.extensions.joinTo
 import dev.octoshrimpy.quik.extensions.truncateWithEllipses
 import dev.octoshrimpy.quik.feature.compose.BubbleUtils.canGroup
+import dev.octoshrimpy.quik.feature.chatbackground.BubblePair
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
 import dev.octoshrimpy.quik.feature.extensions.isEmojiOnly
@@ -152,6 +154,32 @@ class MessagesAdapter @Inject constructor(
 
     var theme: Colors.Theme = colors.theme()
 
+    // background state of the open conversation, cached so binding does not read prefs per message
+    private var chatThreadId = 0L
+    private var backgroundIsImage = false
+    private var matchedBubbles: BubblePair? = null
+
+    // layout defaults, captured before the first override so a recycled view can go back to them
+    private var defaultOutTextColors: ColorStateList? = null
+    private var defaultOutLinkColors: ColorStateList? = null
+    private var defaultInLinkColors: ColorStateList? = null
+
+    /** Sets the conversation whose background and matched bubble colours the list follows (0 = global). */
+    fun setChatThreadId(threadId: Long) {
+        chatThreadId = maxOf(threadId, 0L)
+        refreshChatBackground()
+    }
+
+    /** Re-reads the effective background and matched bubble colours; rebinds the list if either changed. */
+    fun refreshChatBackground() {
+        val isImage = chatBackgroundRenderer.effective(chatThreadId).mode == Preferences.CHAT_BG_IMAGE
+        val matched = chatBackgroundRenderer.matchedBubbles(chatThreadId, context)
+        if (isImage == backgroundIsImage && matched == matchedBubbles) return
+        backgroundIsImage = isImage
+        matchedBubbles = matched
+        notifyDataSetChanged()
+    }
+
     private val audioState = AudioState()
 
     // ids of the first delivered data set, and of messages already animated in (never re-animated on rebind)
@@ -238,13 +266,17 @@ class MessagesAdapter @Inject constructor(
         val isOutgoing = message.isMe()
 
         // Bubble fill: incoming follows the conversation override / pref / theme, outgoing the pref / default
+        // (matched colours from the chat background, when enabled, override both)
+        val matched = matchedBubbles
         val bubbleFill = if (isOutgoing)
-            BubbleColors.outgoing(
+            BubbleFills.outgoing(
+                matched,
                 prefs.bubbleOutColor.get(),
                 holder.itemView.context.resolveThemeColor(R.attr.bubbleColor)
             )
         else
-            BubbleColors.incoming(
+            BubbleFills.incoming(
+                matched,
                 prefs.bubbleInColor.get(),
                 contactCache[message.address]?.let { recipient ->
                     prefs.theme(recipient.id).takeIf { it.isSet }?.get()
@@ -316,8 +348,18 @@ class MessagesAdapter @Inject constructor(
             }
 
             body.apply {
-                if (prefs.bubbleOutColor.get() != Preferences.COLOR_AUTO)
+                if (defaultOutTextColors == null) {
+                    defaultOutTextColors = textColors
+                    defaultOutLinkColors = linkTextColors
+                }
+                if (BubbleFills.forcesTextColor(matched, prefs.bubbleOutColor.get())) {
                     setTextColor(BubbleColors.textColor(bubbleFill))
+                    if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
+                    else setLinkTextColor(defaultOutLinkColors)
+                } else {
+                    setTextColor(defaultOutTextColors)
+                    setLinkTextColor(defaultOutLinkColors)
+                }
                 highlightColor = theme.theme.withAlpha(0x5d)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     textSelectHandle?.setTint(theme.theme.withAlpha(0xad))
@@ -351,7 +393,12 @@ class MessagesAdapter @Inject constructor(
             }
 
             body.apply {
+                if (defaultInLinkColors == null) {
+                    defaultInLinkColors = linkTextColors
+                }
                 setTextColor(BubbleColors.textColor(bubbleFill))
+                if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
+                else setLinkTextColor(defaultInLinkColors)
                 highlightColor = R.attr.bubbleColor.withAlpha(0x5d)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     textSelectHandle?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
@@ -390,7 +437,10 @@ class MessagesAdapter @Inject constructor(
         val subscription = subs.find { it.subscriptionId == message.subId }
 
         timestamp.apply {
-            chatBackgroundRenderer.styleTimestamp(this)
+            if (backgroundIsImage)
+                setShadowLayer(4f * resources.displayMetrics.density, 0f, 0f, 0xCC000000.toInt())
+            else
+                setShadowLayer(0f, 0f, 0f, 0)
             text = dateFormatter.getMessageTimestamp(message.date)
             setVisible(
                 MessageDecorations.showTimestamp(

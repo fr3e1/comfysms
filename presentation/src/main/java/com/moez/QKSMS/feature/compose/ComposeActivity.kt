@@ -71,6 +71,7 @@ import com.uber.autodispose.autoDisposable
 import dagger.android.AndroidInjection
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
+import androidx.core.view.updateLayoutParams
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
 import dev.octoshrimpy.quik.common.motion.Motion
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
@@ -345,18 +346,34 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 .autoDisposable(scope())
                 .subscribe()
 
-            // chat background behind the message list: re-applied when the theme or a background pref changes
-            Observable
-                .combineLatest(
-                    theme,
-                    Observable.merge(
-                        prefs.chatBackground.asObservable().map { Unit },
-                        prefs.chatBackgroundColor.asObservable().map { Unit },
-                        prefs.chatBackgroundImageVersion.asObservable().map { Unit }
-                    )
-                ) { colors, _ -> colors }
+            // chat background behind the message list: re-applied when the theme, the open conversation or one
+            // of its (or the global) background prefs change. The view has the fixed window height, so the
+            // keyboard resizing the list only changes how much of it is visible, not the crop (ADR-043).
+            binding.chatBackground.updateLayoutParams { height = resources.displayMetrics.heightPixels }
+            var backgroundShown = false
+            threadId
+                .distinctUntilChanged()
+                .doOnNext { messageAdapter.setChatThreadId(it) }
+                .switchMap { id ->
+                    Observable.combineLatest(
+                        theme,
+                        chatBackgroundRenderer.changes(id).startWith(Unit)
+                    ) { colors, _ -> id to colors }
+                }
                 .autoDisposable(scope())
-                .subscribe { chatBackgroundRenderer.apply(binding.chatBackground, it) }
+                .subscribe { (id, colors) ->
+                    messageAdapter.refreshChatBackground()
+                    if (backgroundShown && motionPolicy.enabled())
+                        binding.chatBackground.apply {
+                            animate().cancel()
+                            alpha = 0f
+                            animate().alpha(1f).setDuration(motionPolicy.duration(Motion.DURATION_SHORT)).start()
+                        }
+                    else
+                        binding.chatBackground.alpha = 1f
+                    backgroundShown = true
+                    chatBackgroundRenderer.apply(binding.chatBackground, colors, id)
+                }
 
             // enter key behaviour
             prefs.enterBehavior.asObservable()
