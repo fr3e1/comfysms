@@ -181,6 +181,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
     private var seekBarUpdater: Disposable? = null
 
+    private val renderedThreadId: Subject<Long> = PublishSubject.create()
+
     private val viewModel by lazy { ViewModelProviders.of(this, viewModelFactory)[ComposeViewModel::class.java] }
 
     private var cameraDestination: Uri? = null
@@ -350,8 +352,17 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             // of its (or the global) background prefs change. The view has the fixed window height, so the
             // keyboard resizing the list only changes how much of it is visible, not the crop (ADR-043).
             binding.chatBackground.updateLayoutParams { height = resources.displayMetrics.heightPixels }
-            var backgroundShown = false
-            threadId
+            // the content view's top is below the status bar; shift the view up so its top is the window top,
+            // which is what the editor preview shows
+            binding.contentView.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val location = IntArray(2)
+                v.getLocationInWindow(location)
+                binding.chatBackground.translationY = -location[1].toFloat()
+            }
+            var shownKey: String? = null
+            // fed by render() with the real thread id: nothing is applied before it is known, so a chat never
+            // flashes the global background first
+            renderedThreadId
                 .distinctUntilChanged()
                 .doOnNext { messageAdapter.setChatThreadId(it) }
                 .switchMap { id ->
@@ -363,7 +374,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 .autoDisposable(scope())
                 .subscribe { (id, colors) ->
                     messageAdapter.refreshChatBackground()
-                    if (backgroundShown && motionPolicy.enabled())
+                    val effective = chatBackgroundRenderer.effective(id)
+                    val key = "${effective.sourceThreadId}:${effective.mode}:${effective.imageVersion}:${effective.color}"
+                    if (shownKey != null && shownKey != key && motionPolicy.enabled())
                         binding.chatBackground.apply {
                             animate().cancel()
                             alpha = 0f
@@ -371,7 +384,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                         }
                     else
                         binding.chatBackground.alpha = 1f
-                    backgroundShown = true
+                    shownKey = key
                     chatBackgroundRenderer.apply(binding.chatBackground, colors, id)
                 }
 
@@ -557,6 +570,7 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         backCallback.isEnabled = state.selectedMessages > 0
 
         threadId.onNext(state.threadId)
+        renderedThreadId.onNext(state.threadId)
 
         title = when {
             state.selectedMessages > 0 -> getString(R.string.compose_title_selected, state.selectedMessages)
