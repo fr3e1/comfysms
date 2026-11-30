@@ -201,7 +201,7 @@ class ChatBackgroundEditorController(
     override fun onDestroyView(view: View) {
         viewReady = false
         viewDisposables.clear()
-        Glide.with(binding.previewBackground).clear(binding.previewBackground)
+        clearPreviewRequest(binding.previewBackground)
         binding.previewBackground.setImageDrawable(null)
         releaseLiveBitmaps()
         previewSourceKey = null
@@ -333,6 +333,14 @@ class ChatBackgroundEditorController(
         return DecodedPreview(bitmap, width, height)
     }
 
+    /**
+     * Cancels the Glide request on [target]. Uses the application context: Glide.with(view or activity) throws
+     * "You cannot start a load for a destroyed activity" when the activity is already gone (rotation, night mode).
+     */
+    private fun clearPreviewRequest(target: View) {
+        Glide.with(target.context.applicationContext).clear(target)
+    }
+
     private fun releaseLiveBitmaps() {
         previewSource?.recycle()
         previewSource = null
@@ -396,7 +404,7 @@ class ChatBackgroundEditorController(
 
         if (!liveActive) {
             liveActive = true
-            Glide.with(preview).clear(preview)
+            clearPreviewRequest(preview)
             val drawable = liveDrawable ?: BitmapDrawable(preview.resources, out).also { liveDrawable = it }
             preview.setImageDrawable(drawable)
             preview.visibility = View.VISIBLE
