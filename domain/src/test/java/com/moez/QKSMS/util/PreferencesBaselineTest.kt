@@ -74,6 +74,29 @@ class PreferencesBaselineTest {
     fun newPreferencesHaveTheContractKeysAndDefaults() {
         val baseline = golden.readLines().filter { it.isNotEmpty() }.toSet()
         val added = extract(source.readText()).filter { it !in baseline }.toSet()
+        val expectedM11 = setOf(
+            "Integer|chatBackgroundDim|, 0",
+            "Integer|chatBackgroundBlur|, 0",
+            "Float|chatBackgroundFocusX|, 0.5f",
+            "Float|chatBackgroundFocusY|, 0.5f",
+            "Float|chatBackgroundZoom|, CHAT_BG_ZOOM_MIN",
+            "Float|chatBackgroundLuma|, CHAT_BG_LUMA_UNKNOWN",
+            "Integer|chatBackgroundSeed|, CHAT_BG_SEED_NONE",
+            "Integer|chatBackgroundAutoDim|, TRISTATE_OFF",
+            "Integer|chatBackgroundMatchColors|, TRISTATE_OFF",
+            "Integer|chatBackground_\$threadId|, CHAT_BG_INHERIT",
+            "Integer|chatBackgroundColor_\$threadId|, chatBackgroundColor.get()",
+            "Long|chatBackgroundImageVersion_\$threadId|, 0L",
+            "Integer|chatBackgroundDim_\$threadId|, 0",
+            "Integer|chatBackgroundBlur_\$threadId|, 0",
+            "Float|chatBackgroundFocusX_\$threadId|, 0.5f",
+            "Float|chatBackgroundFocusY_\$threadId|, 0.5f",
+            "Float|chatBackgroundZoom_\$threadId|, CHAT_BG_ZOOM_MIN",
+            "Float|chatBackgroundLuma_\$threadId|, CHAT_BG_LUMA_UNKNOWN",
+            "Integer|chatBackgroundSeed_\$threadId|, CHAT_BG_SEED_NONE",
+            "Integer|chatBackgroundAutoDim_\$threadId|, TRISTATE_INHERIT",
+            "Integer|chatBackgroundMatchColors_\$threadId|, TRISTATE_INHERIT"
+        )
         val expected = setOf(
             "Integer|themeSource|, if (Build.VERSION.SDK_INT >= 31) THEME_SOURCE_DYNAMIC else THEME_SOURCE_CUSTOM",
             "Integer|bubbleStyle|, BUBBLE_STYLE_ROUNDED",
@@ -93,7 +116,8 @@ class PreferencesBaselineTest {
             "Integer|ledColor|, LED_DEFAULT",
             "Integer|ledColor_\$threadId|, default.get()"
         )
-        assertEquals(expected, added)
+        assertTrue("M1 keys missing: ${expected - added}", added.containsAll(expected))
+        assertEquals(expectedM11, added - expected)
     }
 
     @Test

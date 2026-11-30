@@ -36,6 +36,7 @@ import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.common.util.FileLoggingTree
 import dev.octoshrimpy.quik.common.util.LoggingSetup
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundSweeper
 import dev.octoshrimpy.quik.injection.AppComponentManager
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.interactor.SpeakThreads
@@ -76,6 +77,8 @@ class QKApplication : Application(), HasAndroidInjector {
     lateinit var workerFactory: WorkerFactory
     @Inject
     lateinit var rearmScheduledMessageAlarms: RearmScheduledMessageAlarms
+    @Inject
+    lateinit var chatBackgroundSweeper: ChatBackgroundSweeper
 
     override fun onCreate() {
         super.onCreate()
@@ -94,6 +97,8 @@ class QKApplication : Application(), HasAndroidInjector {
                 .build())
 
         qkMigration.performMigration()
+
+        chatBackgroundSweeper.start()
 
         GlobalScope.launch(Dispatchers.IO) {
             referralManager.trackReferrer()
