@@ -25,6 +25,8 @@ import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.widget.PreferenceView
 import dev.octoshrimpy.quik.databinding.AboutControllerBinding
 import dev.octoshrimpy.quik.injection.appComponent
@@ -37,6 +39,7 @@ class AboutController : QkController<AboutControllerBinding, AboutView, Unit, Ab
         AboutControllerBinding.inflate(inflater, container, false)
 
     @Inject override lateinit var presenter: AboutPresenter
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     init {
         appComponent.inject(this)
@@ -44,6 +47,7 @@ class AboutController : QkController<AboutControllerBinding, AboutView, Unit, Ab
 
     override fun onViewCreated() {
         binding.version.summary = BuildConfig.VERSION_NAME
+        binding.preferences.animateLayoutChanges = motionPolicy.enabled()
     }
 
     override fun onAttach(view: View) {

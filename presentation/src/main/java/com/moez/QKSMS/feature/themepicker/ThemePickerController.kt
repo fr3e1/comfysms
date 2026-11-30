@@ -27,9 +27,13 @@ import com.google.android.material.snackbar.Snackbar
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.beginStyleTransition
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
+import dev.octoshrimpy.quik.common.util.extensions.setTint
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
 import dev.octoshrimpy.quik.databinding.ThemePickerControllerBinding
 import dev.octoshrimpy.quik.feature.themepicker.injection.ThemePickerModule
@@ -50,11 +54,16 @@ class ThemePickerController(
 
     @Inject
     lateinit var colors: Colors
+    @Inject
+    lateinit var motionPolicy: MotionPolicy
 
     @Inject
     lateinit var themeAdapter: ThemeAdapter
     @Inject
     lateinit var themePagerAdapter: ThemePagerAdapter
+
+    private var currentColor = -1
+    private var dynamicSelectedNow = false
 
     init {
         appComponent
@@ -82,7 +91,7 @@ class ThemePickerController(
         showBackButton(true)
 
         themedActivity?.supportActionBar?.let { toolbar ->
-            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, 0f).start()
+            setToolbarElevation(toolbar, 0f)
         }
     }
 
@@ -90,9 +99,22 @@ class ThemePickerController(
         super.onDetach(view)
 
         themedActivity?.supportActionBar?.let { toolbar ->
-            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, 8.dpToPx(toolbar.themedContext).toFloat()).start()
+            setToolbarElevation(toolbar, 8.dpToPx(toolbar.themedContext).toFloat())
         }
     }
+
+    /** Animated only while the in-app animations toggle and the system animator scale allow it. */
+    private fun setToolbarElevation(toolbar: androidx.appcompat.app.ActionBar, target: Float) {
+        if (motionPolicy.enabled()) {
+            ObjectAnimator.ofFloat(toolbar, "elevation", toolbar.elevation, target)
+                    .setDuration(motionPolicy.duration(Motion.DURATION_SHORT))
+                    .start()
+        } else {
+            toolbar.elevation = target
+        }
+    }
+
+    override fun dynamicSelected(): Observable<*> = binding.dynamicRow.clicks()
 
     override fun themeSelected(): Observable<Int> = themeAdapter.colorSelected
 
@@ -103,18 +125,34 @@ class ThemePickerController(
     override fun applyHsvThemeClicks(): Observable<*> = binding.hsvPicker.apply.clicks()
 
     override fun render(state: ThemePickerState) {
+        // Crossfade the Dynamic swatch and check when the selection changes
+        binding.dynamicRow.beginStyleTransition(motionPolicy)
+        binding.dynamicRow.setVisible(state.dynamicVisible)
+        binding.dynamicSwatch.setBackgroundTint(state.dynamicColor.takeIf { it != 0 })
+        binding.dynamicCheck.setVisible(state.dynamicSelected)
+        binding.dynamicCheck.setTint(if (state.dynamicColor != 0) colors.textPrimaryOnThemeForColor(state.dynamicColor) else null)
+        dynamicSelectedNow = state.dynamicSelected
+        updatePaletteSelection()
+
         binding.tabs.setRecipientId(state.recipientId)
 
         binding.hsvPicker.hex.setText(Integer.toHexString(state.newColor).takeLast(6))
 
+        (binding.hsvPicker.root as ViewGroup).beginStyleTransition(motionPolicy)
         binding.hsvPicker.applyGroup.setVisible(state.applyThemeVisible)
         binding.hsvPicker.apply.setBackgroundTint(state.newColor)
         binding.hsvPicker.apply.setTextColor(state.newTextColor)
     }
 
+    private fun updatePaletteSelection() {
+        val selected = if (dynamicSelectedNow) -1 else currentColor
+        if (themeAdapter.selectedColor != selected) themeAdapter.selectedColor = selected
+    }
+
     override fun setCurrentTheme(color: Int) {
+        currentColor = color
         binding.hsvPicker.picker.setColor(color)
-        themeAdapter.selectedColor = color
+        updatePaletteSelection()
     }
 
 }

@@ -23,11 +23,14 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.util.extensions.applySystemBarInsets
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.subjects.BehaviorSubject
 import io.reactivex.subjects.Subject
@@ -43,6 +46,8 @@ abstract class QkActivity : AppCompatActivity() {
 
     @SuppressLint("InlinedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
+        // edge-to-edge is enforced at targetSdk 35+; this also keeps the system bar icons readable
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         onNewIntent(intent)
         disableScreenshots(prefs.disableScreenshots.get())
@@ -56,21 +61,35 @@ abstract class QkActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             android.R.id.home -> {
-                onBackPressed()
+                onBackPressedDispatcher.onBackPressed()
                 true
             }
             else -> super.onOptionsItemSelected(item)
         }
     }
 
+    /**
+     * Keeps content out from under the system bars, cutout and keyboard. The default pads the content root;
+     * screens whose root can't take padding (drawer, full-bleed pager) override this.
+     */
+    protected open fun applyContentInsets(contentRoot: View) {
+        contentRoot.applySystemBarInsets(top = true, bottom = true, start = true, end = true, ime = true)
+    }
+
+    private fun applyContentInsets() {
+        findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)?.let { applyContentInsets(it) }
+    }
+
     override fun setContentView(layoutResID: Int) {
         super.setContentView(layoutResID)
+        applyContentInsets()
         setSupportActionBar(toolbar)
         title = title // The title may have been set before layout inflation
     }
 
     override fun setContentView(view: View?) {
         super.setContentView(view)
+        applyContentInsets()
         setSupportActionBar(toolbar)
         title = title // The title may have been set before layout inflation
     }

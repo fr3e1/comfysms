@@ -120,3 +120,48 @@
 -keep class androidx.activity.result.** { *; }
 -keep class dev.octoshrimpy.quik.** { *; }
 
+
+# Realm (R8 with proguard-android-optimize): the JNI layer and the generated mediator/proxies are reached by
+# name/reflection, and RealmConfiguration.<clinit> breaks if its classes are optimised.
+-keep class io.realm.annotations.RealmModule
+-keep @io.realm.annotations.RealmModule class *
+-keep class io.realm.internal.Keep
+-keep @io.realm.internal.Keep class * { *; }
+-keep class io.realm.** { *; }
+-keep class * extends io.realm.RealmObject { *; }
+-keep class * implements io.realm.RealmModel { *; }
+-dontwarn io.realm.**
+
+# Conductor 2.1.5 ships no consumer rules: it instantiates controllers and change handlers reflectively
+# (and checks for a default constructor in ControllerChangeHandler.<init>).
+-keepclassmembers class * extends com.bluelinelabs.conductor.Controller {
+    <init>();
+    <init>(android.os.Bundle);
+}
+-keepclassmembers class * extends com.bluelinelabs.conductor.ControllerChangeHandler {
+    <init>();
+}
+
+# android-smsmms bundles com.google.android.mms.* which also exists on the platform boot classpath (the platform copy
+# wins at runtime). R8 must leave the app copy untouched, otherwise callers are compiled against rewritten members
+# (e.g. NoSuchFieldError $r8$clinit in ContentType at QkTransaction.buildPdu).
+-keep class com.google.android.mms.** { *; }
+-dontwarn com.google.android.mms.**
+
+# Logging (CONTRACT 7.5, AC25): strip verbose/debug/info logging from release builds, so log literals and the
+# arguments built only for them leave the dex. Warnings and errors stay, but release plants no Timber tree (LoggingSetup).
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+-assumenosideeffects class timber.log.Timber {
+    public static *** v(...);
+    public static *** d(...);
+    public static *** i(...);
+}
+-assumenosideeffects class timber.log.Timber$Forest {
+    public *** v(...);
+    public *** d(...);
+    public *** i(...);
+}

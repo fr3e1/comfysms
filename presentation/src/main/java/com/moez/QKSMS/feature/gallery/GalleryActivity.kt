@@ -22,6 +22,8 @@ import android.Manifest
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import dev.octoshrimpy.quik.common.util.extensions.applySystemBarInsets
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.view.isVisible
@@ -108,6 +110,11 @@ class GalleryActivity : QkActivity(), GalleryView {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 0)
     }
 
+    override fun applyContentInsets(contentRoot: View) {
+        // the pager stays full-bleed; only the overlay toolbar clears the system bars
+        binding.toolbar.applySystemBarInsets(top = true, start = true, end = true, asMargin = true)
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.mms_part_menu, menu)
         return super.onCreateOptionsMenu(menu)
@@ -115,7 +122,7 @@ class GalleryActivity : QkActivity(), GalleryView {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            android.R.id.home -> onBackPressed()
+            android.R.id.home -> onBackPressedDispatcher.onBackPressed()
             else -> optionsItemSubject.onNext(item.itemId)
         }
         return true

@@ -1,0 +1,8 @@
+buildscript {
+    ext.kotlin_version = '2.2.21'
+    ext.material_version = '1.13.0'
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.5.3'
+        
+    }
+}

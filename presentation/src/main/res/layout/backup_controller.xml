@@ -33,14 +33,12 @@
             android:id="@+id/linearLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:animateLayoutChanges="true"
             android:orientation="vertical">
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/progress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:animateLayoutChanges="true"
                 android:visibility="gone"
                 tools:visibility="visible">
 
@@ -138,6 +136,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="?android:attr/divider" />
+
+            <dev.octoshrimpy.quik.common.widget.QkTextView
+                android:id="@+id/unencryptedWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="24dp"
+                android:text="@string/comfy_backup_unencrypted_warning"
+                android:textColor="?android:attr/textColorSecondary"
+                app:textSize="secondary" />
 
             <dev.octoshrimpy.quik.common.widget.QkTextView
                 android:layout_width="match_parent"

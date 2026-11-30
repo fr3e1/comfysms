@@ -18,10 +18,12 @@
  */
 package dev.octoshrimpy.quik.feature.conversationinfo
 
+import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
+import androidx.core.os.bundleOf
 import androidx.recyclerview.widget.GridLayoutManager
 import com.bluelinelabs.conductor.RouterTransaction
 import com.uber.autodispose.android.lifecycle.scope
@@ -29,11 +31,13 @@ import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.QkChangeHandler
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.base.QkController
 import dev.octoshrimpy.quik.common.util.extensions.scrapViews
 import dev.octoshrimpy.quik.common.widget.TextInputDialog
 import dev.octoshrimpy.quik.databinding.ConversationInfoControllerBinding
 import dev.octoshrimpy.quik.feature.blocking.BlockingDialog
+import dev.octoshrimpy.quik.feature.chatbackgroundeditor.ChatBackgroundEditorController
 import dev.octoshrimpy.quik.feature.conversationinfo.injection.ConversationInfoModule
 import dev.octoshrimpy.quik.feature.themepicker.ThemePickerController
 import dev.octoshrimpy.quik.injection.appComponent
@@ -42,9 +46,19 @@ import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import javax.inject.Inject
 
+/** The thread id lives in the controller args, so a controller Conductor re-creates keeps showing the same chat. */
 class ConversationInfoController(
-    val threadId: Long = 0
+    args: Bundle
 ) : QkController<ConversationInfoControllerBinding, ConversationInfoView, ConversationInfoState, ConversationInfoPresenter>(), ConversationInfoView {
+
+    constructor(threadId: Long) : this(bundleOf(ARG_THREAD_ID to threadId))
+
+    companion object {
+        private const val ARG_THREAD_ID = "threadId"
+    }
+
+    val threadId: Long = requireNotNull(args.takeIf { it.containsKey(ARG_THREAD_ID) }) { "threadId missing" }
+            .getLong(ARG_THREAD_ID)
 
     override fun inflateBinding(inflater: LayoutInflater, container: ViewGroup): ConversationInfoControllerBinding =
         ConversationInfoControllerBinding.inflate(inflater, container, false)
@@ -53,6 +67,7 @@ class ConversationInfoController(
     @Inject lateinit var blockingDialog: BlockingDialog
     @Inject lateinit var externalNavigator : ExternalNavigator
     @Inject lateinit var adapter: ConversationInfoAdapter
+    @Inject lateinit var motionPolicy: MotionPolicy
 
     private val nameDialog: TextInputDialog by lazy {
         TextInputDialog(activity!!, activity!!.getString(R.string.info_name), nameChangeSubject::onNext)
@@ -62,6 +77,7 @@ class ConversationInfoController(
     private val confirmDeleteSubject: Subject<Unit> = PublishSubject.create()
 
     init {
+        this.args.putAll(args)
         appComponent
                 .conversationInfoBuilder()
                 .conversationInfoModule(ConversationInfoModule(this))
@@ -85,6 +101,9 @@ class ConversationInfoController(
 
     override fun onAttach(view: View) {
         super.onAttach(view)
+        adapter.chatBackgroundClicks
+                .autoDisposable(scope())
+                .subscribe { showChatBackgroundEditor() }
         presenter.bindIntents(this)
         setTitle(R.string.info_title)
         showBackButton(true)
@@ -116,8 +135,14 @@ class ConversationInfoController(
 
     override fun showThemePicker(recipientId: Long) {
         router.pushController(RouterTransaction.with(ThemePickerController(recipientId))
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
+    }
+
+    private fun showChatBackgroundEditor() {
+        router.pushController(RouterTransaction.with(ChatBackgroundEditorController(threadId))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun showBlockingDialog(conversations: List<Long>, block: Boolean) {

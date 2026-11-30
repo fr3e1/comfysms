@@ -28,6 +28,7 @@ import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.QkDialog
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
@@ -46,6 +47,7 @@ class SwipeActionsController : QkController<SwipeActionsControllerBinding, Swipe
 
     @Inject override lateinit var presenter: SwipeActionsPresenter
     @Inject lateinit var actionsDialog: QkDialog
+    @Inject lateinit var motionPolicy: MotionPolicy
     @Inject lateinit var colors: Colors
 
     /**
@@ -67,8 +69,10 @@ class SwipeActionsController : QkController<SwipeActionsControllerBinding, Swipe
             binding.leftIcon.setTint(theme.textPrimary)
         }
 
-        binding.right.postDelayed({ binding.right.animateLayoutChanges = true }, 100)
-        binding.left.postDelayed({ binding.left.animateLayoutChanges = true }, 100)
+        if (motionPolicy.enabled()) {
+            binding.right.postDelayed({ binding.right.animateLayoutChanges = true }, 100)
+            binding.left.postDelayed({ binding.left.animateLayoutChanges = true }, 100)
+        }
 
         Observable.merge(
                 binding.right.clicks().map { SwipeActionsView.Action.RIGHT },

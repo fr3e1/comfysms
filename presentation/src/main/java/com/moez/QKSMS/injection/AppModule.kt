@@ -35,6 +35,7 @@ import dev.octoshrimpy.quik.blocking.BlockingManager
 import dev.octoshrimpy.quik.common.ViewModelFactory
 import dev.octoshrimpy.quik.common.util.NotificationManagerImpl
 import dev.octoshrimpy.quik.common.util.ShortcutManagerImpl
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundStore
 import dev.octoshrimpy.quik.feature.conversationinfo.injection.ConversationInfoComponent
 import dev.octoshrimpy.quik.feature.themepicker.injection.ThemePickerComponent
 import dev.octoshrimpy.quik.listener.ContactAddedListener
@@ -45,6 +46,7 @@ import dev.octoshrimpy.quik.manager.AlarmManager
 import dev.octoshrimpy.quik.manager.AlarmManagerImpl
 import dev.octoshrimpy.quik.manager.ChangelogManager
 import dev.octoshrimpy.quik.manager.ChangelogManagerImpl
+import dev.octoshrimpy.quik.manager.ChatBackgroundCleaner
 import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.manager.KeyManagerImpl
 import dev.octoshrimpy.quik.manager.NotificationManager
@@ -146,6 +148,9 @@ class AppModule(private var application: Application) {
 
     @Provides
     fun changelogManager(manager: ChangelogManagerImpl): ChangelogManager = manager
+
+    @Provides
+    fun provideChatBackgroundCleaner(store: ChatBackgroundStore): ChatBackgroundCleaner = store
 
     @Provides
     fun provideKeyManager(manager: KeyManagerImpl): KeyManager = manager

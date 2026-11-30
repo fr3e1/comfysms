@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.feature.settings
 import android.animation.ObjectAnimator
 import android.app.TimePickerDialog
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Build
 import android.text.format.DateFormat
 import android.view.LayoutInflater
@@ -37,9 +38,14 @@ import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.MenuItem
 import dev.octoshrimpy.quik.common.QkChangeHandler
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.QkDialog
 import dev.octoshrimpy.quik.common.base.QkController
+import dev.octoshrimpy.quik.common.motion.beginStyleTransition
+import dev.octoshrimpy.quik.common.theme.FontFamilies
 import dev.octoshrimpy.quik.common.util.Colors
+import dev.octoshrimpy.quik.common.util.FontProvider
+import dev.octoshrimpy.quik.common.util.TextViewStyler
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
@@ -47,6 +53,7 @@ import dev.octoshrimpy.quik.common.widget.PreferenceView
 import dev.octoshrimpy.quik.common.widget.TextInputDialog
 import dev.octoshrimpy.quik.databinding.SettingsControllerBinding
 import dev.octoshrimpy.quik.feature.settings.about.AboutController
+import dev.octoshrimpy.quik.feature.settings.chatstyle.ChatStyleController
 import dev.octoshrimpy.quik.feature.settings.swipe.SwipeActionsController
 import dev.octoshrimpy.quik.feature.themepicker.ThemePickerController
 import dev.octoshrimpy.quik.injection.appComponent
@@ -69,6 +76,14 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     @Inject lateinit var sendDelayDialog: QkDialog
     @Inject lateinit var mmsSizeDialog: QkDialog
     @Inject lateinit var messageLinkHandlingDialog: QkDialog
+    @Inject lateinit var themeSourceDialog: QkDialog
+    @Inject lateinit var fontFamilyDialog: QkDialog
+    @Inject lateinit var avatarShapeDialog: QkDialog
+    @Inject lateinit var enterBehaviorDialog: QkDialog
+    @Inject lateinit var motionPolicy: MotionPolicy
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var textViewStyler: TextViewStyler
+    @Inject lateinit var fontProvider: FontProvider
 
     @Inject override lateinit var presenter: SettingsPresenter
 
@@ -92,7 +107,9 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     }
 
     override fun onViewCreated() {
-        binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = true }, 100)
+        if (motionPolicy.enabled()) {
+            binding.preferences.postDelayed({ binding.preferences.animateLayoutChanges = true }, 100)
+        }
 
         when (Build.VERSION.SDK_INT >= 29) {
             true -> nightModeDialog.adapter.setData(R.array.night_modes)
@@ -104,8 +121,35 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
         sendDelayDialog.adapter.setData(R.array.delayed_sending_labels)
         mmsSizeDialog.adapter.setData(R.array.mms_sizes, R.array.mms_sizes_ids)
         messageLinkHandlingDialog.adapter.setData(R.array.messageLinkHandlings, R.array.messageLinkHandling_ids)
+        themeSourceDialog.adapter.setData(R.array.comfy_theme_sources)
+        fontFamilyDialog.adapter.setData(R.array.comfy_font_families)
+        avatarShapeDialog.adapter.setData(R.array.comfy_avatar_shapes)
+        enterBehaviorDialog.adapter.setData(R.array.comfy_enter_behaviors)
+
+        Observable.merge(prefs.fontFamily.asObservable().map { }, prefs.textSize.asObservable().map { })
+                .autoDisposable(scope())
+                .subscribe { rebindFontSamples() }
+
+        binding.themeSource.setVisible(SettingsPolicy.themeSourceRowVisible(Build.VERSION.SDK_INT))
 
         binding.about.summary = context.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
+    }
+
+    /** Styles both sample lines from the current fontFamily and textSize, the same way TextViewStyler does for every
+     *  QkTextView. Runs synchronously in the preference callbacks; the activity recreate that follows is unchanged. */
+    private fun rebindFontSamples() {
+        val samples = listOf(binding.fontPreviewFamily, binding.fontPreviewSize)
+        binding.preferences.beginStyleTransition(motionPolicy)
+        val systemFamily = FontFamilies.systemFamilyName(prefs.fontFamily.get())
+        samples.forEach { sample ->
+            val style = sample.typeface?.style ?: Typeface.NORMAL
+            if (systemFamily == null) {
+                fontProvider.getLato { lato -> sample.setTypeface(lato, style) }
+            } else {
+                sample.setTypeface(Typeface.create(systemFamily, Typeface.NORMAL), style)
+            }
+            textViewStyler.setTextSize(sample, TextViewStyler.SIZE_PRIMARY)
+        }
     }
 
     override fun onAttach(view: View) {
@@ -122,6 +166,14 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
             .let { preferences -> Observable.merge(preferences) }
 
     override fun aboutLongClicks(): Observable<*> = binding.about.longClicks()
+
+    override fun themeSourceSelected(): Observable<Int> = themeSourceDialog.adapter.menuItemClicks
+
+    override fun fontFamilySelected(): Observable<Int> = fontFamilyDialog.adapter.menuItemClicks
+
+    override fun avatarShapeSelected(): Observable<Int> = avatarShapeDialog.adapter.menuItemClicks
+
+    override fun enterBehaviorSelected(): Observable<Int> = enterBehaviorDialog.adapter.menuItemClicks
 
     override fun nightModeSelected(): Observable<Int> = nightModeDialog.adapter.menuItemClicks
 
@@ -168,7 +220,21 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
 
         binding.autoColor.checkbox?.isChecked = state.autoColor
 
-        binding.systemFont.checkbox?.isChecked = state.systemFontEnabled
+        binding.themeSource.summary = state.themeSourceSummary
+        themeSourceDialog.adapter.selectedItem = state.themeSourceId
+
+        binding.fontFamily.summary = state.fontFamilySummary
+        fontFamilyDialog.adapter.selectedItem = state.fontFamilyId
+
+        binding.avatarsInList.checkbox?.isChecked = state.avatarsInList
+
+        binding.avatarShape.summary = state.avatarShapeSummary
+        avatarShapeDialog.adapter.selectedItem = state.avatarShapeId
+
+        binding.enterBehavior.summary = state.enterBehaviorSummary
+        enterBehaviorDialog.adapter.selectedItem = state.enterBehaviorId
+
+        binding.animations.checkbox?.isChecked = state.animationsEnabled
 
         binding.showStt.checkbox?.isChecked = state.showStt
 
@@ -231,20 +297,34 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
 
     override fun showSwipeActions() {
         router.pushController(RouterTransaction.with(SwipeActionsController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun showThemePicker() {
         router.pushController(RouterTransaction.with(ThemePickerController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
+    }
+
+    override fun showThemeSourceDialog() = themeSourceDialog.show(activity!!)
+
+    override fun showFontFamilyDialog() = fontFamilyDialog.show(activity!!)
+
+    override fun showAvatarShapeDialog() = avatarShapeDialog.show(activity!!)
+
+    override fun showEnterBehaviorDialog() = enterBehaviorDialog.show(activity!!)
+
+    override fun showChatStyle() {
+        router.pushController(RouterTransaction.with(ChatStyleController())
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun showAbout() {
         router.pushController(RouterTransaction.with(AboutController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
 }

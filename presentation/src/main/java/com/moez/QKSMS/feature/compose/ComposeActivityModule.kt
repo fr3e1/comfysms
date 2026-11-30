@@ -20,28 +20,55 @@ package dev.octoshrimpy.quik.feature.compose
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoMap
+import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.security.ExternalIntentPolicy
+import dev.octoshrimpy.quik.common.security.UriSafety
+import dev.octoshrimpy.quik.common.security.isSafeIncomingAttachment
 import dev.octoshrimpy.quik.injection.ViewModelKey
 import dev.octoshrimpy.quik.model.Attachment
+import timber.log.Timber
 import javax.inject.Named
 
 @Module
 class ComposeActivityModule {
 
+    /**
+     * True when the activity was launched through the exported share alias, i.e. by another app. Such
+     * launches must ignore every internal extra (see [ExternalIntentPolicy.INTERNAL_EXTRAS]).
+     */
+    private fun notifyDropped(activity: ComposeActivity) =
+        Toast.makeText(activity, R.string.comfy_chat_share_limit_toast, Toast.LENGTH_LONG).show()
+
+    private fun capRecipients(activity: ComposeActivity, addresses: List<String>): List<String> {
+        if (!isExternal(activity) || addresses.size <= ExternalIntentPolicy.MAX_EXTERNAL_RECIPIENTS) return addresses
+        notifyDropped(activity)
+        return addresses.take(ExternalIntentPolicy.MAX_EXTERNAL_RECIPIENTS)
+    }
+
+    private fun isExternal(activity: ComposeActivity): Boolean =
+        ExternalIntentPolicy.isExternal(activity.intent.component?.className)
+
     @Provides
     @Named("query")
-    fun provideQuery(activity: ComposeActivity): String = activity.intent.extras?.getString("query") ?: ""
+    fun provideQuery(activity: ComposeActivity): String =
+        if (isExternal(activity)) "" else activity.intent.extras?.getString("query") ?: ""
 
     @Provides
     @Named("threadId")
-    fun provideThreadId(activity: ComposeActivity): Long = activity.intent.extras?.getLong("threadId") ?: 0L
+    fun provideThreadId(activity: ComposeActivity): Long =
+        if (isExternal(activity)) 0L else activity.intent.extras?.getLong("threadId") ?: 0L
 
     @Provides
     @Named("addresses")
     fun provideAddresses(activity: ComposeActivity): List<String> =
+        capRecipients(activity, provideUncappedAddresses(activity))
+
+    private fun provideUncappedAddresses(activity: ComposeActivity): List<String> =
         if ((activity.intent?.data?.scheme == "sms") || (activity.intent?.data?.scheme == "smsto"))
             activity.intent?.data
                 ?.schemeSpecificPart
@@ -79,7 +106,10 @@ class ComposeActivityModule {
                     ?: ""
             )
 
-        return retVal.toString()
+        return if (isExternal(activity))
+            retVal.toString().take(ExternalIntentPolicy.MAX_SHARED_TEXT_CHARS)
+        else
+            retVal.toString()
     }
 
     @Provides
@@ -94,29 +124,37 @@ class ComposeActivityModule {
                 activity.intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.run(uris::addAll)
             }
         }
-        return uris.map { Attachment(activity, it) }
+        if (!isExternal(activity))
+            return uris.map { Attachment(activity, it) }
+
+        val safeUris = uris.filter { UriSafety.isSafeIncomingAttachment(it, activity) }
+        if (safeUris.size != uris.size)
+            Timber.w("Dropped ${uris.size - safeUris.size} unsafe shared attachment(s)")
+        val cappedUris = safeUris.take(ExternalIntentPolicy.MAX_EXTERNAL_ATTACHMENTS)
+        if (cappedUris.size != safeUris.size) notifyDropped(activity)
+        return cappedUris.map { Attachment(activity, it) }
     }
 
     @Provides
     @Named("mode")
     fun provideSharedAction(activity: ComposeActivity): String =
-        activity.intent.getStringExtra("mode") ?: ""
+        if (isExternal(activity)) "" else activity.intent.getStringExtra("mode") ?: ""
 
     @Provides
     @Named("subscriptionId")
     fun provideSubscriptionId(activity: ComposeActivity): Int =
-        activity.intent.getIntExtra("subscriptionId", -1)
+        if (isExternal(activity)) -1 else activity.intent.getIntExtra("subscriptionId", -1)
 
     @Provides
     @Named("sendAsGroup")
     fun provideSendAsGroup(activity: ComposeActivity): Boolean? =
-        if (!activity.intent.hasExtra("sendAsGroup")) null
+        if (isExternal(activity) || !activity.intent.hasExtra("sendAsGroup")) null
         else activity.intent.getBooleanExtra("sendAsGroup", false)
 
     @Provides
     @Named("scheduleDateTime")
     fun provideSharedScheduleDateTime(activity: ComposeActivity): Long =
-        activity.intent.getLongExtra("scheduleDateTime", 0L)
+        if (isExternal(activity)) 0L else activity.intent.getLongExtra("scheduleDateTime", 0L)
 
     @Provides
     @IntoMap

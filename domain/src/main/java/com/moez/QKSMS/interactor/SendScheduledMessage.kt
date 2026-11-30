@@ -38,7 +38,7 @@ class SendScheduledMessage @Inject constructor(
 
     override fun buildObservable(params: Long): Flowable<*> {
         return Flowable.just(params)
-            .mapNotNull(scheduledMessageRepo::getScheduledMessage)
+            .mapNotNull(scheduledMessageRepo::claimScheduledMessage) // claim first: a second sender finds nothing
             .flatMap { message ->
                 if (message.sendAsGroup) {
                     listOf(message)
@@ -55,7 +55,7 @@ class SendScheduledMessage @Inject constructor(
                 )
             }
             .flatMap(sendNewMessage::buildObservable)
-            .doOnNext { deleteScheduledMessagesInteractor.execute(listOf(params)) }
+            .doOnNext { deleteScheduledMessagesInteractor.execute(listOf(params)) } // attachment files; the row is already gone
     }
 
 }

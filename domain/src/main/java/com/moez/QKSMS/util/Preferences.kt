@@ -84,6 +84,49 @@ class Preferences @Inject constructor(
         const val MESSAGE_LINK_HANDLING_BLOCK = 0
         const val MESSAGE_LINK_HANDLING_ALLOW = 1
         const val MESSAGE_LINK_HANDLING_ASK = 2
+
+        const val THEME_SOURCE_CUSTOM = 0
+        const val THEME_SOURCE_DYNAMIC = 1
+
+        const val BUBBLE_STYLE_ROUNDED = 0   // QUIK look (default)
+        const val BUBBLE_STYLE_MODERN = 1    // Google Messages-like
+        const val BUBBLE_STYLE_SQUARE = 2
+        const val BUBBLE_STYLE_PILL = 3
+
+        const val FONT_LATO = 0
+        const val FONT_SYSTEM = 1
+        const val FONT_SERIF = 2
+        const val FONT_MONO = 3
+        const val FONT_CONDENSED = 4
+
+        const val CHAT_BG_NONE = 0
+        const val CHAT_BG_SOLID = 1
+        const val CHAT_BG_GRADIENT = 2
+        const val CHAT_BG_IMAGE = 3
+        const val CHAT_BG_INHERIT = -1          // per-thread only: use the global background
+        const val TRISTATE_INHERIT = -1         // per-thread opt-ins
+        const val TRISTATE_OFF = 0
+        const val TRISTATE_ON = 1
+        const val CHAT_BG_DIM_MAX = 80          // percent
+        const val CHAT_BG_BLUR_MAX = 25         // BoxBlur radius on the 1/4-scale bitmap
+        const val CHAT_BG_ZOOM_MIN = 1.0f
+        const val CHAT_BG_ZOOM_MAX = 3.0f
+        const val CHAT_BG_LUMA_UNKNOWN = -1f
+        const val CHAT_BG_SEED_NONE = 0
+
+        const val ENTER_NEWLINE = 0
+        const val ENTER_SEND = 1
+
+        const val TIMESTAMP_GROUPED = 0
+        const val TIMESTAMP_ALWAYS = 1
+        const val TIMESTAMP_TAP = 2
+
+        const val AVATAR_SHAPE_CIRCLE = 0
+        const val AVATAR_SHAPE_ROUNDED_SQUARE = 1
+
+        const val COLOR_AUTO = 0                    // bubble colour sentinel: "use the theme default"
+        const val LED_OFF = 0
+        const val LED_DEFAULT = 0xFFFFFFFF.toInt()  // white, as upstream setLights(Color.WHITE, ...)
     }
 
     // Internal
@@ -139,6 +182,22 @@ class Preferences @Inject constructor(
 
     val autoDeduplicate = rxPrefs.getBoolean("autoDeduplicateMessages", false)
 
+    val themeSource = rxPrefs.getInteger("themeSource",
+        if (Build.VERSION.SDK_INT >= 31) THEME_SOURCE_DYNAMIC else THEME_SOURCE_CUSTOM)
+    val bubbleStyle = rxPrefs.getInteger("bubbleStyle", BUBBLE_STYLE_ROUNDED)
+    val bubbleInColor = rxPrefs.getInteger("bubbleInColor", COLOR_AUTO)
+    val bubbleOutColor = rxPrefs.getInteger("bubbleOutColor", COLOR_AUTO)
+    val fontFamily = rxPrefs.getInteger("fontFamily", FONT_LATO)
+    val chatBackground = rxPrefs.getInteger("chatBackground", CHAT_BG_NONE)
+    val chatBackgroundColor = rxPrefs.getInteger("chatBackgroundColor", 0xFFECEFF1.toInt())
+    val chatBackgroundImageVersion = rxPrefs.getLong("chatBackgroundImageVersion", 0L)
+    val enterBehavior = rxPrefs.getInteger("enterBehavior", ENTER_NEWLINE)
+    val timestampMode = rxPrefs.getInteger("timestampMode", TIMESTAMP_GROUPED)
+    val avatarsInChat = rxPrefs.getBoolean("avatarsInChat", true)
+    val avatarsInList = rxPrefs.getBoolean("avatarsInList", true)
+    val avatarShape = rxPrefs.getInteger("avatarShape", AVATAR_SHAPE_CIRCLE)
+    val animations = rxPrefs.getBoolean("animations", true)
+
     init {
         // Migrate from old night mode preference to new one, now that we support android Q night mode
         val nightModeSummary = rxPrefs.getInteger("nightModeSummary")
@@ -150,6 +209,11 @@ class Preferences @Inject constructor(
                 else -> NIGHT_MODE_OFF
             })
             nightModeSummary.delete()
+        }
+
+        // Migrate the legacy "system font" switch to the font family choice
+        if (!rxPrefs.getInteger("fontFamily").isSet) {
+            fontFamily.set(PreferenceMigrations.fontFamilyFromLegacy(systemFont.get()))
         }
     }
 
@@ -222,6 +286,127 @@ class Preferences @Inject constructor(
         return when (threadId) {
             0L -> default
             else -> rxPrefs.getString("ringtone_$threadId", default.get())
+        }
+    }
+
+    fun ledColor(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("ledColor", LED_DEFAULT)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("ledColor_$threadId", default.get())
+        }
+    }
+
+    fun chatBackground(threadId: Long = 0): Preference<Int> {
+        val default = chatBackground
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackground_$threadId", CHAT_BG_INHERIT)
+        }
+    }
+
+    fun chatBackgroundColor(threadId: Long = 0): Preference<Int> {
+        val default = chatBackgroundColor
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundColor_$threadId", chatBackgroundColor.get())
+        }
+    }
+
+    fun chatBackgroundImageVersion(threadId: Long = 0): Preference<Long> {
+        val default = chatBackgroundImageVersion
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getLong("chatBackgroundImageVersion_$threadId", 0L)
+        }
+    }
+
+    fun chatBackgroundDim(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundDim", 0)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundDim_$threadId", 0)
+        }
+    }
+
+    fun chatBackgroundBlur(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundBlur", 0)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundBlur_$threadId", 0)
+        }
+    }
+
+    fun chatBackgroundFocusX(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundFocusX", 0.5f)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundFocusX_$threadId", 0.5f)
+        }
+    }
+
+    fun chatBackgroundFocusY(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundFocusY", 0.5f)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundFocusY_$threadId", 0.5f)
+        }
+    }
+
+    fun chatBackgroundZoom(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundZoom", CHAT_BG_ZOOM_MIN)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundZoom_$threadId", CHAT_BG_ZOOM_MIN)
+        }
+    }
+
+    fun chatBackgroundLuma(threadId: Long = 0): Preference<Float> {
+        val default = rxPrefs.getFloat("chatBackgroundLuma", CHAT_BG_LUMA_UNKNOWN)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getFloat("chatBackgroundLuma_$threadId", CHAT_BG_LUMA_UNKNOWN)
+        }
+    }
+
+    fun chatBackgroundSeed(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundSeed", CHAT_BG_SEED_NONE)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundSeed_$threadId", CHAT_BG_SEED_NONE)
+        }
+    }
+
+    fun chatBackgroundAutoDim(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundAutoDim", TRISTATE_OFF)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundAutoDim_$threadId", TRISTATE_INHERIT)
+        }
+    }
+
+    /** Per-thread only: hash of the thread's recipients when its background was set (L1); "" = none recorded. */
+    fun chatBackgroundFingerprint(threadId: Long): Preference<String> =
+        rxPrefs.getString("chatBackgroundFingerprint_$threadId", "")
+
+    fun chatBackgroundMatchColors(threadId: Long = 0): Preference<Int> {
+        val default = rxPrefs.getInteger("chatBackgroundMatchColors", TRISTATE_OFF)
+
+        return when (threadId) {
+            0L -> default
+            else -> rxPrefs.getInteger("chatBackgroundMatchColors_$threadId", TRISTATE_INHERIT)
         }
     }
 }

@@ -1,0 +1,3 @@
+-assumenosideeffects class android.util.Log { public static int d(...); }
+-assumenosideeffects class timber.log.Timber { public static *** d(...); }
+-assumenosideeffects class timber.log.Timber$Forest { public *** d(...); }

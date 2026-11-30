@@ -23,6 +23,7 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
@@ -35,20 +36,9 @@ import java.io.FileNotFoundException
 // it seems a needlessly complicated way to achieve the requirement, but it has to be done
 class MmsPartProvider : ContentProvider() {
     companion object {
-        private fun getMmsPartIdFromUri(uri: Uri): String? {
-            // ensure at least 2 path segments exist
-            if (uri.pathSegments.size < 2)
-                return null
-
-            return try {
-                return uri.pathSegments[uri.pathSegments.size - 2]
-            } catch (e: Exception) {
-                null
-            }
-        }
-
-        private fun getUnderlyingUriFromUri(uri: Uri): Uri {
-            val partId = getMmsPartIdFromUri(uri) ?: return Uri.EMPTY
+        /** The system mms part Uri that backs one of our Uris, or null if [uri] is not a valid provider Uri. */
+        private fun getUnderlyingUriFromUri(uri: Uri): Uri? {
+            val partId = MmsPartUriParser.partId(uri.pathSegments) ?: return null
             return Uri
                 .Builder()
                 .scheme(ContentResolver.SCHEME_CONTENT)
@@ -67,7 +57,7 @@ class MmsPartProvider : ContentProvider() {
             .Builder()
             .scheme(ContentResolver.SCHEME_CONTENT)
             .authority("${context.packageName}.mmspart")
-            .encodedPath("part/$partId/$partName")
+            .encodedPath("part/$partId/${Uri.encode(partName)}")
             .build()
     }
 
@@ -78,21 +68,42 @@ class MmsPartProvider : ContentProvider() {
         selectionArgs: Array<String>?,
         sortOrder: String?
     ): Cursor? {
-        return context?.contentResolver?.query(
-            getUnderlyingUriFromUri(uri),
-            projection,
-            selection,
-            selectionArgs,
-            sortOrder
-        )
+        // selection, selectionArgs and sortOrder are deliberately ignored (never forwarded to the system provider)
+        val partId = MmsPartUriParser.partId(uri.pathSegments) ?: return null
+        val columns = MmsPartQuery.columns(projection) ?: return null
+        val underlying = getUnderlyingUriFromUri(uri) ?: return null
+        val resolver = context?.contentResolver ?: return null
+
+        var contentType: String? = null
+        resolver.query(underlying, arrayOf(MmsPartQuery.COLUMN_CONTENT_TYPE), null, null, null)?.use {
+            if (!it.moveToFirst()) return null
+            contentType = it.getString(0)
+        } ?: return null
+        val size: Long? = try {
+            resolver.openAssetFileDescriptor(underlying, "r")?.use { it.length.takeIf { len -> len >= 0 } }
+        } catch (e: Exception) {
+            null
+        }
+
+        return MatrixCursor(columns.toTypedArray()).apply {
+            addRow(columns.map {
+                when (it) {
+                    MmsPartQuery.COLUMN_DISPLAY_NAME -> MmsPartQuery.displayName(uri.pathSegments[2])
+                    MmsPartQuery.COLUMN_SIZE -> size
+                    MmsPartQuery.COLUMN_ID -> partId.toLong()
+                    else -> contentType
+                }
+            })
+        }
     }
 
     override fun getType(uri: Uri): String? {
-        return context?.contentResolver?.getType(getUnderlyingUriFromUri(uri))
+        val underlying = getUnderlyingUriFromUri(uri) ?: return null
+        return context?.contentResolver?.getType(underlying)
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
-        return context?.contentResolver?.insert(getUnderlyingUriFromUri(uri), values)
+        throw UnsupportedOperationException("MmsPartProvider is read-only")
     }
 
     override fun update(
@@ -101,12 +112,7 @@ class MmsPartProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<String>?
     ): Int {
-        return context?.contentResolver?.update(
-            getUnderlyingUriFromUri(uri),
-            values,
-            selection,
-            selectionArgs
-        ) ?: 0
+        throw UnsupportedOperationException("MmsPartProvider is read-only")
     }
 
     override fun delete(
@@ -114,17 +120,13 @@ class MmsPartProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<String>?
     ): Int {
-        return context?.contentResolver?.delete(
-            getUnderlyingUriFromUri(uri),
-            selection,
-            selectionArgs
-        ) ?: 0
+        throw UnsupportedOperationException("MmsPartProvider is read-only")
     }
 
     @Throws(FileNotFoundException::class)
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
-        return context?.contentResolver?.openFileDescriptor(
-            getUnderlyingUriFromUri(uri),
-            mode)
+        if (mode != "r") throw SecurityException("MmsPartProvider is read-only")
+        val underlying = getUnderlyingUriFromUri(uri) ?: throw FileNotFoundException("Not a part uri")
+        return context?.contentResolver?.openFileDescriptor(underlying, mode)
     }
 }

@@ -25,7 +25,7 @@
     <attr name="switchTrackEnabled" format="color" />
     <attr name="switchTrackDisabled" format="color" />
 
-    <style name="AppLaunchTheme" parent="Theme.AppCompat.NoActionBar">
+    <style name="AppLaunchTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:navigationBarColor">@color/backgroundDark</item>
         <item name="android:statusBarColor">@color/backgroundDark</item>
         <item name="android:windowBackground">@color/backgroundDark</item>
@@ -36,7 +36,7 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
-    <style name="AppBaseTheme" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="AppBaseTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:divider">@color/separatorLight</item>
         <item name="android:queryBackground">@color/bubbleLight</item>
         <item name="android:statusBarColor">@color/black</item>
@@ -44,39 +44,118 @@
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorTertiary">@color/text_tertiary</item>
         <item name="android:windowBackground">@color/backgroundLight</item>
+        <item name="android:colorBackground">@color/comfy_md_background</item>
         <item name="android:windowContentTransitions">true</item>
         <item name="actionBarPopupTheme">@style/PopupTheme</item>
         <item name="bubbleColor">@color/bubbleLight</item>
-        <item name="colorPrimary">@color/backgroundLight</item>
         <item name="colorPrimaryDark">@color/backgroundLight</item>
+        <item name="colorBackgroundFloating">@color/comfy_md_surface</item>
         <item name="selectableItemBackground">@drawable/ripple</item>
         <item name="switchThumbEnabled">@color/switchThumbEnabledLight</item>
         <item name="switchThumbDisabled">@color/switchThumbDisabledLight</item>
         <item name="switchTrackEnabled">@color/switchTrackEnabledLight</item>
         <item name="switchTrackDisabled">@color/switchTrackDisabledLight</item>
         <item name="windowActionBar">false</item>
+        <item name="colorPrimary">@color/comfy_md_primary</item>
+        <item name="colorOnPrimary">@color/comfy_md_on_primary</item>
+        <item name="colorPrimaryContainer">@color/comfy_md_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/comfy_md_on_primary_container</item>
+        <item name="colorSecondary">@color/comfy_md_secondary</item>
+        <item name="colorOnSecondary">@color/comfy_md_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/comfy_md_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/comfy_md_on_secondary_container</item>
+        <item name="colorTertiary">@color/comfy_md_tertiary</item>
+        <item name="colorOnTertiary">@color/comfy_md_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/comfy_md_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/comfy_md_on_tertiary_container</item>
+        <item name="colorError">@color/comfy_md_error</item>
+        <item name="colorOnError">@color/comfy_md_on_error</item>
+        <item name="colorErrorContainer">@color/comfy_md_error_container</item>
+        <item name="colorOnErrorContainer">@color/comfy_md_on_error_container</item>
+        <item name="colorSurface">@color/comfy_md_surface</item>
+        <item name="colorOnSurface">@color/comfy_md_on_surface</item>
+        <item name="colorSurfaceVariant">@color/comfy_md_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/comfy_md_on_surface_variant</item>
+        <item name="colorOutline">@color/comfy_md_outline</item>
+        <item name="colorOutlineVariant">@color/comfy_md_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/comfy_md_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/comfy_md_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/comfy_md_inverse_primary</item>
+        <item name="colorSurfaceContainerLowest">@color/comfy_md_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/comfy_md_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/comfy_md_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/comfy_md_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/comfy_md_surface_container_highest</item>
+        <item name="colorSurfaceDim">@color/comfy_md_surface_container_low</item>
+        <item name="colorSurfaceBright">@color/comfy_md_surface</item>
     </style>
 
-    <style name="AppThemeDialog" parent="Theme.AppCompat.Light.Dialog">
+    <style name="AppThemeDialog" parent="Theme.Material3.DayNight.Dialog">
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorTertiary">@color/text_tertiary</item>
         <item name="android:windowBackground">@color/backgroundLight</item>
+        <item name="android:colorBackground">@color/comfy_md_background</item>
         <item name="actionBarPopupTheme">@style/PopupTheme</item>
         <item name="bubbleColor">@color/bubbleLight</item>
-        <item name="colorPrimary">@color/backgroundLight</item>
         <item name="colorPrimaryDark">@color/backgroundLight</item>
         <item name="selectableItemBackground">@drawable/ripple</item>
         <item name="windowActionBar">false</item>
+        <item name="colorPrimary">@color/comfy_md_primary</item>
+        <item name="colorOnPrimary">@color/comfy_md_on_primary</item>
+        <item name="colorPrimaryContainer">@color/comfy_md_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/comfy_md_on_primary_container</item>
+        <item name="colorSecondary">@color/comfy_md_secondary</item>
+        <item name="colorOnSecondary">@color/comfy_md_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/comfy_md_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/comfy_md_on_secondary_container</item>
+        <item name="colorTertiary">@color/comfy_md_tertiary</item>
+        <item name="colorOnTertiary">@color/comfy_md_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/comfy_md_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/comfy_md_on_tertiary_container</item>
+        <item name="colorError">@color/comfy_md_error</item>
+        <item name="colorOnError">@color/comfy_md_on_error</item>
+        <item name="colorErrorContainer">@color/comfy_md_error_container</item>
+        <item name="colorOnErrorContainer">@color/comfy_md_on_error_container</item>
+        <item name="colorSurface">@color/comfy_md_surface</item>
+        <item name="colorOnSurface">@color/comfy_md_on_surface</item>
+        <item name="colorSurfaceVariant">@color/comfy_md_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/comfy_md_on_surface_variant</item>
+        <item name="colorOutline">@color/comfy_md_outline</item>
+        <item name="colorOutlineVariant">@color/comfy_md_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/comfy_md_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/comfy_md_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/comfy_md_inverse_primary</item>
+        <item name="colorSurfaceContainerLowest">@color/comfy_md_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/comfy_md_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/comfy_md_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/comfy_md_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/comfy_md_surface_container_highest</item>
+        <item name="colorSurfaceDim">@color/comfy_md_surface_container_low</item>
+        <item name="colorSurfaceBright">@color/comfy_md_surface</item>
     </style>
 
-    <style name="PopupTheme" parent="ThemeOverlay.AppCompat.Light">
+    <style name="PopupTheme" parent="ThemeOverlay.Material3.Light">
         <item name="android:colorBackground">@color/backgroundLight</item>
         <item name="android:textColor">@color/textPrimary</item>
     </style>
 
-    <style name="AppTheme.Gallery" parent="Theme.AppCompat.NoActionBar">
+    <style name="AppTheme.Gallery" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:background">@color/black</item>
+    </style>
+
+    <!-- Pure black surfaces (AMOLED). Applied with force=true after any dynamic colour overlay while night + black is active. -->
+    <style name="ThemeOverlay_Comfy_AmoledBlack" parent="">
+        <item name="colorSurface">@color/black</item>
+        <item name="colorSurfaceContainerLowest">@color/black</item>
+        <item name="colorSurfaceContainerLow">@color/black</item>
+        <item name="colorSurfaceContainer">@color/black</item>
+        <item name="colorSurfaceContainerHigh">@color/black</item>
+        <item name="colorSurfaceContainerHighest">@color/black</item>
+        <item name="colorSurfaceVariant">@color/black</item>
+        <item name="colorSurfaceDim">@color/black</item>
+        <item name="colorSurfaceBright">@color/black</item>
+        <item name="android:colorBackground">@color/black</item>
     </style>
 
     <!-- Black mode. No changes needed when not in night theme -->

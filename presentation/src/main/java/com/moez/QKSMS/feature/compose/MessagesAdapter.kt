@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.feature.compose
 
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -44,11 +45,17 @@ import com.moez.QKSMS.common.QkMediaPlayer
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkRealmAdapter
 import dev.octoshrimpy.quik.common.base.QkViewHolder
+import dev.octoshrimpy.quik.common.bubble.BubbleColors
+import dev.octoshrimpy.quik.common.bubble.BubbleDrawableFactory
+import dev.octoshrimpy.quik.common.bubble.BubbleShapeSpec
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.animateAppear
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.TextViewStyler
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
-import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
+import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
 import dev.octoshrimpy.quik.common.util.extensions.setPadding
 import dev.octoshrimpy.quik.common.util.extensions.setTint
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
@@ -57,10 +64,10 @@ import dev.octoshrimpy.quik.compat.SubscriptionManagerCompat
 import dev.octoshrimpy.quik.extensions.isSmil
 import dev.octoshrimpy.quik.extensions.isText
 import dev.octoshrimpy.quik.extensions.joinTo
-import dev.octoshrimpy.quik.extensions.millisecondsToMinutes
 import dev.octoshrimpy.quik.extensions.truncateWithEllipses
 import dev.octoshrimpy.quik.feature.compose.BubbleUtils.canGroup
-import dev.octoshrimpy.quik.feature.compose.BubbleUtils.getBubble
+import dev.octoshrimpy.quik.feature.chatbackground.BubblePair
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
 import dev.octoshrimpy.quik.feature.extensions.isEmojiOnly
 import dev.octoshrimpy.quik.model.Conversation
@@ -82,7 +89,10 @@ import javax.inject.Provider
 class MessagesAdapter @Inject constructor(
     subscriptionManager: SubscriptionManagerCompat,
     private val context: Context,
+    private val bubbleDrawableFactory: BubbleDrawableFactory,
+    private val chatBackgroundRenderer: ChatBackgroundRenderer,
     private val colors: Colors,
+    private val motionPolicy: MotionPolicy,
     private val dateFormatter: DateFormatter,
     private val partsAdapterProvider: Provider<PartsAdapter>,
     private val phoneNumberUtils: PhoneNumberUtils,
@@ -119,6 +129,16 @@ class MessagesAdapter @Inject constructor(
             field = value
             contactCache.clear()
 
+            // the first delivered data set is never animated; later messages that land at the end are
+            val threadId = value?.first?.takeIf { it.isValid }?.id
+            if (threadId != animationThreadId) {
+                animationThreadId = threadId
+                firstDataIds = null
+                animatedIds.clear()
+            }
+            if (firstDataIds == null && value != null && value.second.isValid)
+                firstDataIds = value.second.mapTo(HashSet()) { it.id }
+
             updateData(value?.second)
         }
 
@@ -134,7 +154,39 @@ class MessagesAdapter @Inject constructor(
 
     var theme: Colors.Theme = colors.theme()
 
+    // background state of the open conversation, cached so binding does not read prefs per message
+    private var chatThreadId = 0L
+    private var backgroundIsImage = false
+    private var matchedBubbles: BubblePair? = null
+
+    // layout defaults, captured before the first override so a recycled view can go back to them
+    private var defaultOutTextColors: ColorStateList? = null
+    private var defaultOutLinkColors: ColorStateList? = null
+    private var defaultInLinkColors: ColorStateList? = null
+
+    /** Sets the conversation whose background and matched bubble colours the list follows (0 = global). */
+    fun setChatThreadId(threadId: Long) {
+        chatThreadId = maxOf(threadId, 0L)
+        refreshChatBackground()
+    }
+
+    /** Re-reads the effective background and matched bubble colours; rebinds the list if either changed. */
+    fun refreshChatBackground() {
+        val isImage = chatBackgroundRenderer.effective(chatThreadId).mode == Preferences.CHAT_BG_IMAGE
+        val matched = chatBackgroundRenderer.matchedBubbles(chatThreadId, context)
+        if (isImage == backgroundIsImage && matched == matchedBubbles) return
+        backgroundIsImage = isImage
+        matchedBubbles = matched
+        notifyDataSetChanged()
+    }
+
     private val audioState = AudioState()
+
+    // ids of the first delivered data set, and of messages already animated in (never re-animated on rebind)
+    private var firstDataIds: Set<Long>? = null
+    private val animatedIds = HashSet<Long>()
+    private var animationThreadId: Long? = null
+    private val appearingViews = java.util.WeakHashMap<View, Long>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QkViewHolder {
         // Use the parent's context to inflate the layout, otherwise link clicks will crash the app
@@ -144,6 +196,7 @@ class MessagesAdapter @Inject constructor(
         val body: TextView
         val parts: View
         val status: View
+        val timestamp: View
 
         if (viewType == VIEW_TYPE_MESSAGE_OUT) {
             val binding = MessageListItemOutBinding.inflate(inflater, parent, false)
@@ -151,6 +204,7 @@ class MessagesAdapter @Inject constructor(
             body = binding.body
             parts = binding.parts
             status = binding.status
+            timestamp = binding.timestamp
             binding.cancelIcon.setTint(theme.theme)
             binding.cancel.setTint(theme.theme)
             binding.sendNowIcon.setTint(theme.theme)
@@ -161,6 +215,7 @@ class MessagesAdapter @Inject constructor(
             body = binding.body
             parts = binding.parts
             status = binding.status
+            timestamp = binding.timestamp
         }
 
         body.hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
@@ -174,7 +229,11 @@ class MessagesAdapter @Inject constructor(
                     when (toggleSelection(it.id, false)) {
                         true -> view.isActivated = isSelected(it.id)
                         false -> {
-                            expanded[it.id] = status.visibility != View.VISIBLE
+                            expanded[it.id] = MessageDecorations.nextExpanded(
+                                prefs.timestampMode.get(),
+                                timestampVisible = timestamp.visibility == View.VISIBLE,
+                                statusVisible = status.visibility == View.VISIBLE
+                            )
                             notifyItemChanged(adapterPosition)
                         }
                     }
@@ -205,6 +264,26 @@ class MessagesAdapter @Inject constructor(
 
         // Get views based on message type
         val isOutgoing = message.isMe()
+
+        // Bubble fill: incoming follows the conversation override / pref / theme, outgoing the pref / default
+        // (matched colours from the chat background, when enabled, override both)
+        val matched = matchedBubbles
+        val bubbleFill = if (isOutgoing)
+            BubbleFills.outgoing(
+                matched,
+                prefs.bubbleOutColor.get(),
+                holder.itemView.context.resolveThemeColor(R.attr.bubbleColor)
+            )
+        else
+            BubbleFills.incoming(
+                matched,
+                prefs.bubbleInColor.get(),
+                contactCache[message.address]?.let { recipient ->
+                    prefs.theme(recipient.id).takeIf { it.isSet }?.get()
+                },
+                theme.theme
+            )
+
         val timestamp: TextView
         val simIndex: TextView
         val sim: ImageView
@@ -269,6 +348,18 @@ class MessagesAdapter @Inject constructor(
             }
 
             body.apply {
+                if (defaultOutTextColors == null) {
+                    defaultOutTextColors = textColors
+                    defaultOutLinkColors = linkTextColors
+                }
+                if (BubbleFills.forcesTextColor(matched, prefs.bubbleOutColor.get())) {
+                    setTextColor(BubbleColors.textColor(bubbleFill))
+                    if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
+                    else setLinkTextColor(defaultOutLinkColors)
+                } else {
+                    setTextColor(defaultOutTextColors)
+                    setLinkTextColor(defaultOutLinkColors)
+                }
                 highlightColor = theme.theme.withAlpha(0x5d)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     textSelectHandle?.setTint(theme.theme.withAlpha(0xad))
@@ -288,14 +379,26 @@ class MessagesAdapter @Inject constructor(
             status = binding.status
 
             // Bind the avatar and bubble colour
+            val avatarSlot = MessageDecorations.avatarSlot(
+                prefs.avatarsInChat.get(), isOutgoing = false, canGroupWithNext = canGroup(message, next)
+            )
             binding.avatar.apply {
                 setRecipient(contactCache[message.address])
-                setVisible(!canGroup(message, next), View.INVISIBLE)
+                setShape(prefs.avatarShape.get())
+                visibility = when (avatarSlot) {
+                    MessageDecorations.AvatarSlot.VISIBLE -> View.VISIBLE
+                    MessageDecorations.AvatarSlot.INVISIBLE -> View.INVISIBLE
+                    MessageDecorations.AvatarSlot.GONE -> View.GONE
+                }
             }
 
             body.apply {
-                setTextColor(theme.textPrimary)
-                setBackgroundTint(theme.theme)
+                if (defaultInLinkColors == null) {
+                    defaultInLinkColors = linkTextColors
+                }
+                setTextColor(BubbleColors.textColor(bubbleFill))
+                if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
+                else setLinkTextColor(defaultInLinkColors)
                 highlightColor = R.attr.bubbleColor.withAlpha(0x5d)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     textSelectHandle?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
@@ -334,12 +437,20 @@ class MessagesAdapter @Inject constructor(
         val subscription = subs.find { it.subscriptionId == message.subId }
 
         timestamp.apply {
+            if (backgroundIsImage)
+                setShadowLayer(4f * resources.displayMetrics.density, 0f, 0f, 0xCC000000.toInt())
+            else
+                setShadowLayer(0f, 0f, 0f, 0)
             text = dateFormatter.getMessageTimestamp(message.date)
             setVisible(
-                    ((message.date - (previous?.date ?: 0))
-                        .millisecondsToMinutes() >= BubbleUtils.TIMESTAMP_THRESHOLD) ||
-                            (message.subId != previous?.subId) &&
-                            (subscription != null)
+                MessageDecorations.showTimestamp(
+                    mode = prefs.timestampMode.get(),
+                    dateMillis = message.date,
+                    previousDateMillis = previous?.date,
+                    subIdChanged = message.subId != previous?.subId,
+                    subscriptionKnown = subscription != null,
+                    revealed = expanded[message.id] == true
+                )
             )
         }
 
@@ -405,15 +516,28 @@ class MessagesAdapter @Inject constructor(
             text = spanString
             setVisible(message.isSms() || spanString.isNotBlank())
 
-            setBackgroundResource(
-                getBubble(
-                    emojiOnly = emojiOnly,
+            // the bubble drawable carries its own fill, so drop any tint left from the layout
+            backgroundTintList = null
+            if (emojiOnly) {
+                setBackgroundResource(R.drawable.message_emoji)
+                setPaddingRelative(0, 8.dpToPx(context), 0, 8.dpToPx(context))
+            } else {
+                val position = BubbleShapeSpec.position(
                     canGroupWithPrevious = canGroup(message, previous) ||
                             message.parts.any { !it.isSmil() && !it.isText() },
-                    canGroupWithNext = canGroup(message, next),
-                    isMe = message.isMe()
+                    canGroupWithNext = canGroup(message, next)
                 )
-            )
+                background = bubbleDrawableFactory.create(
+                    prefs.bubbleStyle.get(),
+                    position,
+                    isOutgoing,
+                    bubbleFill,
+                    layoutDirection == View.LAYOUT_DIRECTION_RTL
+                )
+                setPaddingRelative(
+                    12.dpToPx(context), 8.dpToPx(context), 12.dpToPx(context), 8.dpToPx(context)
+                )
+            }
         }
 
         // Bind the parts
@@ -425,6 +549,38 @@ class MessagesAdapter @Inject constructor(
         }
 
         showEmojiReactions(reactions, reactionText, message)
+
+        bindAppearAnimation(holder.itemView, message, position)
+    }
+
+    /**
+     * Animates a message that arrived after the first data set and sits at the end of the list, once.
+     * Every other bind (including recycled views) is put back to its resting state.
+     */
+    private fun bindAppearAnimation(view: View, message: Message, position: Int) {
+        val isNew = firstDataIds?.contains(message.id) == false &&
+                position == itemCount - 1 &&
+                animatedIds.add(message.id)
+
+        when {
+            isNew -> {
+                appearingViews[view] = message.id
+                if (message.isMe())
+                    view.animateAppear(motionPolicy, Motion.SEND_TRANSLATE_DP, Motion.SEND_START_SCALE)
+                else
+                    view.animateAppear(motionPolicy, Motion.RECEIVE_TRANSLATE_DP)
+            }
+            // a rebind of the message whose appear animation is running must not cancel it
+            appearingViews[view] == message.id -> Unit
+            view.alpha != 1f || view.translationY != 0f || view.scaleX != 1f || view.scaleY != 1f -> {
+                appearingViews.remove(view)
+                view.animate().cancel()
+                view.alpha = 1f
+                view.translationY = 0f
+                view.scaleX = 1f
+                view.scaleY = 1f
+            }
+        }
     }
 
     private fun showEmojiReactions(reactionsContainer: View, reactionTextView: TextView, message: Message) {

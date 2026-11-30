@@ -71,6 +71,19 @@ class ScheduledMessageRepositoryImpl @Inject constructor() : ScheduledMessageRep
             .findAllAsync()
     }
 
+    override fun claimScheduledMessage(id: Long): ScheduledMessage? =
+        Realm.getDefaultInstance().use { realm ->
+            var claimed: ScheduledMessage? = null
+            // Realm write transactions are serialised, so a second claimer finds no row
+            realm.executeTransaction {
+                realm.where(ScheduledMessage::class.java).equalTo("id", id).findFirst()?.let { managed ->
+                    claimed = realm.copyFromRealm(managed)
+                    managed.deleteFromRealm()
+                }
+            }
+            claimed
+        }
+
     override fun deleteScheduledMessage(id: Long) {
         val subscription = Completable.fromAction {
             Realm.getDefaultInstance().use { realm ->

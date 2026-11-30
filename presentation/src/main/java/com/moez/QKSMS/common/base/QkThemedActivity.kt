@@ -20,15 +20,19 @@ package dev.octoshrimpy.quik.common.base
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.core.view.iterator
 import androidx.lifecycle.Lifecycle
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.DynamicColorsOptions
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.theme.ThemeResolver
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeBoolean
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
@@ -38,6 +42,7 @@ import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
+import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.Observables
@@ -97,11 +102,19 @@ abstract class QkThemedActivity : QkActivity() {
     @SuppressLint("InlinedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(getActivityThemeRes(prefs.black.get()))
+        applyDynamicColors()
+        applyAmoledBlack()
         super.onCreate(savedInstanceState)
 
         // When certain preferences change, we need to recreate the activity
-        val triggers = listOf(prefs.nightMode, prefs.night, prefs.black, prefs.textSize, prefs.systemFont)
-        Observable.merge(triggers.map { it.asObservable().skip(1) })
+        val triggers = listOf(prefs.nightMode, prefs.night, prefs.black, prefs.textSize, prefs.fontFamily, prefs.themeSource)
+        // On API 31+ the custom accent also seeds the Material colour roles, so it needs a recreate too
+        val accentTrigger = prefs.theme().asObservable().skip(1)
+                .filter {
+                    ThemeResolver.dynamicAvailable(Build.VERSION.SDK_INT)
+                            && prefs.themeSource.get() == Preferences.THEME_SOURCE_CUSTOM
+                }
+        Observable.merge(triggers.map { it.asObservable().skip(1) } + accentTrigger)
                 .debounce(400, TimeUnit.MILLISECONDS)
                 .observeOn(AndroidSchedulers.mainThread())
                 .autoDisposable(scope())
@@ -120,10 +133,29 @@ abstract class QkThemedActivity : QkActivity() {
         }
 
         // Set the color for the recent apps title
-        val toolbarColor = resolveThemeColor(R.attr.colorPrimary)
+        val toolbarColor = resolveThemeColor(R.attr.colorSurface)
         val icon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
         val taskDesc = ActivityManager.TaskDescription(getString(R.string.app_name), icon, toolbarColor)
         setTaskDescription(taskDesc)
+    }
+
+    private fun applyDynamicColors() {
+        if (prefs.themeSource.get() == Preferences.THEME_SOURCE_DYNAMIC) {
+            DynamicColors.applyToActivityIfAvailable(this)
+        } else if (ThemeResolver.dynamicAvailable(Build.VERSION.SDK_INT)) {
+            val options = DynamicColorsOptions.Builder()
+                    .setContentBasedSource(prefs.theme().get())
+                    .build()
+            DynamicColors.applyToActivityIfAvailable(this, options)
+        }
+    }
+
+    /** Dynamic colour overlays reset the surface roles, so pure black is re-applied on top when it is active. */
+    private fun applyAmoledBlack() {
+        val isNight = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        if (ThemeResolver.useBlack(isNight, prefs.black.get())) {
+            getTheme().applyStyle(R.style.ThemeOverlay_Comfy_AmoledBlack, true)
+        }
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {

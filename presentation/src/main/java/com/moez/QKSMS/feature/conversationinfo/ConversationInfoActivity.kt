@@ -23,6 +23,7 @@ import com.bluelinelabs.conductor.Conductor
 import com.bluelinelabs.conductor.Router
 import com.bluelinelabs.conductor.RouterTransaction
 import dagger.android.AndroidInjection
+import dev.octoshrimpy.quik.common.util.extensions.addRouterBackCallback
 import dev.octoshrimpy.quik.common.base.QkThemedActivity
 import dev.octoshrimpy.quik.databinding.ContainerActivityBinding
 
@@ -42,12 +43,7 @@ class ConversationInfoActivity : QkThemedActivity() {
             val threadId = intent.extras?.getLong("threadId") ?: 0L
             router.setRoot(RouterTransaction.with(ConversationInfoController(threadId)))
         }
-    }
-
-    override fun onBackPressed() {
-        if (!router.handleBack()) {
-            super.onBackPressed()
-        }
+        addRouterBackCallback(router)
     }
 
 }

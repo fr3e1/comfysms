@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors.
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <string name="comfy_led_title">LED colour</string>
+    <string name="comfy_led_summary_channel">Applies to notification channels created from now on. Open the system channel settings to change an existing one.</string>
+    <string name="comfy_led_dialog_title">LED colour</string>
+    <string name="comfy_led_custom">Custom</string>
+    <!-- Order must match LedPolicy.PALETTE -->
+    <string-array name="comfy_led_color_names">
+        <item>Off</item>
+        <item>White</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Cyan</item>
+        <item>Blue</item>
+        <item>Purple</item>
+    </string-array>
+    <string name="comfy_conversation_theme_cd">Conversation theme colour</string>
+</resources>

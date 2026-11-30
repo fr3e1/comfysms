@@ -44,6 +44,14 @@
         app:title="@string/info_notifications" />
 
     <dev.octoshrimpy.quik.common.widget.PreferenceView
+        android:id="@+id/chatBackground"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:contentDescription="@string/comfy_chat_bg_title"
+        app:icon="@drawable/ic_insert_photo_black_24dp"
+        app:title="@string/comfy_chat_bg_title" />
+
+    <dev.octoshrimpy.quik.common.widget.PreferenceView
         android:id="@+id/markUnread"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

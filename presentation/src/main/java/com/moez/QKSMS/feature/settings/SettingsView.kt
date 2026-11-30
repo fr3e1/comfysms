@@ -33,6 +33,10 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun signatureChanged(): Observable<String>
     fun mmsSizeSelected(): Observable<Int>
     fun messageLinkHandlingSelected(): Observable<Int>
+    fun themeSourceSelected(): Observable<Int>
+    fun fontFamilySelected(): Observable<Int>
+    fun avatarShapeSelected(): Observable<Int>
+    fun enterBehaviorSelected(): Observable<Int>
 
     fun showNightModeDialog()
     fun showStartTimePicker(hour: Int, minute: Int)
@@ -45,4 +49,9 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun showSwipeActions()
     fun showThemePicker()
     fun showAbout()
+    fun showChatStyle()
+    fun showThemeSourceDialog()
+    fun showFontFamilyDialog()
+    fun showAvatarShapeDialog()
+    fun showEnterBehaviorDialog()
 }

@@ -40,8 +40,8 @@ abstract class QkPresenter<View : QkViewContract<State>, State>(initialState: St
         // to mainThread right here should immediately alert us of the issue
         disposables += stateReducer
                 .observeOn(AndroidSchedulers.mainThread())
-                .scan(initialState) { state, reducer -> reducer(state) }
-                .subscribe(state::onNext)
+                .scan(initialState!!) { state, reducer -> reducer(state)!! }
+                .subscribe { newState -> state.onNext(newState) }
     }
 
     @CallSuper

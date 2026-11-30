@@ -59,6 +59,12 @@ interface ScheduledMessageRepository {
     fun getScheduledMessagesForConversation(conversationId: Long): RealmResults<ScheduledMessage>
 
     /**
+     * Atomically removes the scheduled message row and returns an unmanaged copy, or null if it is already gone.
+     * Whoever gets the copy is the only sender, so alarm, boot and app-start paths cannot send the same message twice.
+     */
+    fun claimScheduledMessage(id: Long): ScheduledMessage?
+
+    /**
      * Deletes the scheduled message with the given [id]
      */
     fun deleteScheduledMessage(id: Long)

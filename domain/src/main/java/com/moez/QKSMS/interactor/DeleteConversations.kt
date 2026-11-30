@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import dev.octoshrimpy.quik.manager.ChatBackgroundCleaner
 import dev.octoshrimpy.quik.manager.NotificationManager
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import io.reactivex.Flowable
@@ -26,12 +27,14 @@ import javax.inject.Inject
 class DeleteConversations @Inject constructor(
     private val conversationRepo: ConversationRepository,
     private val notificationManager: NotificationManager,
+    private val chatBackgroundCleaner: ChatBackgroundCleaner,
     private val updateBadge: UpdateBadge
 ) : Interactor<List<Long>>() {
 
     override fun buildObservable(params: List<Long>): Flowable<*> {
         return Flowable.just(params.toLongArray())
                 .doOnNext { threadIds -> conversationRepo.deleteConversations(*threadIds) }
+                .doOnNext { threadIds -> chatBackgroundCleaner.deleteForThreads(threadIds.toList()) }
                 .doOnNext { threadIds -> threadIds.forEach(notificationManager::update) }
                 .flatMap { updateBadge.buildObservable(Unit) } // Update the badge
     }

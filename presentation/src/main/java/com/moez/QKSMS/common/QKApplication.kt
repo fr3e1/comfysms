@@ -18,10 +18,10 @@
  */
 package dev.octoshrimpy.quik.common
 
-import android.app.Activity
+import android.app.AlarmManager
 import android.app.Application
-import android.app.Service
-import android.content.BroadcastReceiver
+import android.content.Context
+import android.os.Build
 import androidx.emoji2.bundled.BundledEmojiCompatConfig
 import androidx.emoji2.text.EmojiCompat
 import androidx.work.Configuration
@@ -31,14 +31,16 @@ import com.uber.rxdogtag.RxDogTag
 import com.uber.rxdogtag.autodispose.AutoDisposeConfigurer
 import dagger.android.AndroidInjector
 import dagger.android.DispatchingAndroidInjector
-import dagger.android.HasActivityInjector
-import dagger.android.HasBroadcastReceiverInjector
-import dagger.android.HasServiceInjector
+import dagger.android.HasAndroidInjector
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.BuildConfig
 import dev.octoshrimpy.quik.common.util.FileLoggingTree
+import dev.octoshrimpy.quik.common.util.LoggingSetup
+import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundSweeper
 import dev.octoshrimpy.quik.injection.AppComponentManager
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.interactor.SpeakThreads
+import dev.octoshrimpy.quik.interactor.RearmScheduledMessageAlarms
 import dev.octoshrimpy.quik.manager.ReferralManager
 import dev.octoshrimpy.quik.migration.QkMigration
 import dev.octoshrimpy.quik.migration.QkRealmMigration
@@ -52,7 +54,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
 
-class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverInjector, HasServiceInjector {
+class QKApplication : Application(), HasAndroidInjector {
 
     /**
      * Inject these so that they are forced to initialize
@@ -62,11 +64,7 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
     lateinit var qkMigration: QkMigration
 
     @Inject
-    lateinit var dispatchingActivityInjector: DispatchingAndroidInjector<Activity>
-    @Inject
-    lateinit var dispatchingBroadcastReceiverInjector: DispatchingAndroidInjector<BroadcastReceiver>
-    @Inject
-    lateinit var dispatchingServiceInjector: DispatchingAndroidInjector<Service>
+    lateinit var dispatchingAndroidInjector: DispatchingAndroidInjector<Any>
     @Inject
     lateinit var fileLoggingTree: FileLoggingTree
     @Inject
@@ -77,6 +75,10 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
     lateinit var referralManager: ReferralManager
     @Inject
     lateinit var workerFactory: WorkerFactory
+    @Inject
+    lateinit var rearmScheduledMessageAlarms: RearmScheduledMessageAlarms
+    @Inject
+    lateinit var chatBackgroundSweeper: ChatBackgroundSweeper
 
     override fun onCreate() {
         super.onCreate()
@@ -96,14 +98,24 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
 
         qkMigration.performMigration()
 
+        chatBackgroundSweeper.start()
+
         GlobalScope.launch(Dispatchers.IO) {
             referralManager.trackReferrer()
         }
 
         nightModeManager.updateCurrentTheme()
 
-        // configure timber logging
-        Timber.plant(Timber.DebugTree(), fileLoggingTree)
+        // Without the exact-alarm permission the OS drops our exact alarms and nothing else re-registers them until
+        // the next boot/grant. Re-arm only (inexact, via AlarmPolicy): never sends here, the alarm sends.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !(getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+        ) {
+            rearmScheduledMessageAlarms.execute(Unit)
+        }
+
+        // configure timber logging: debug builds only, release plants no tree (AC25)
+        LoggingSetup.trees(BuildConfig.DEBUG, fileLoggingTree).forEach { Timber.plant(it) }
 
         // configure emoji compatibility with bundled package
         // (bundled library works with no play-services/gsm os versions)
@@ -136,16 +148,8 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
         HousekeepingWorker.register(applicationContext)
     }
 
-    override fun activityInjector(): AndroidInjector<Activity> {
-        return dispatchingActivityInjector
-    }
-
-    override fun broadcastReceiverInjector(): AndroidInjector<BroadcastReceiver> {
-        return dispatchingBroadcastReceiverInjector
-    }
-
-    override fun serviceInjector(): AndroidInjector<Service> {
-        return dispatchingServiceInjector
+    override fun androidInjector(): AndroidInjector<Any> {
+        return dispatchingAndroidInjector
     }
 
 }

@@ -25,6 +25,7 @@ import com.bluelinelabs.conductor.RouterTransaction
 import com.jakewharton.rxbinding2.view.clicks
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.QkChangeHandler
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.base.QkController
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.animateLayoutChanges
@@ -48,6 +49,7 @@ class BlockingController : QkController<BlockingControllerBinding, BlockingView,
     override val dropClickedIntent get() = binding.drop.clicks()
 
     @Inject lateinit var colors: Colors
+    @Inject lateinit var motionPolicy: MotionPolicy
     @Inject override lateinit var presenter: BlockingPresenter
 
     init {
@@ -57,7 +59,9 @@ class BlockingController : QkController<BlockingControllerBinding, BlockingView,
 
     override fun onViewCreated() {
         super.onViewCreated()
-        binding.parent.postDelayed({ binding.parent.animateLayoutChanges = true }, 100)
+        if (motionPolicy.enabled()) {
+            binding.parent.postDelayed({ binding.parent.animateLayoutChanges = true }, 100)
+        }
     }
 
     override fun onAttach(view: View) {
@@ -75,26 +79,26 @@ class BlockingController : QkController<BlockingControllerBinding, BlockingView,
 
     override fun openBlockedNumbers() {
         router.pushController(RouterTransaction.with(BlockedNumbersController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun openMessageContentFilters() {
         router.pushController(RouterTransaction.with(MessageContentFiltersController())
-            .pushChangeHandler(QkChangeHandler())
-            .popChangeHandler(QkChangeHandler()))
+            .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+            .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun openBlockedMessages() {
         router.pushController(RouterTransaction.with(BlockedMessagesController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
     override fun openBlockingManager() {
         router.pushController(RouterTransaction.with(BlockingManagerController())
-                .pushChangeHandler(QkChangeHandler())
-                .popChangeHandler(QkChangeHandler()))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
 }

@@ -20,15 +20,21 @@ package dev.octoshrimpy.quik.feature.conversations
 
 import android.content.Context
 import android.graphics.Typeface
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.text.buildSpannedString
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkBindingViewHolder
 import dev.octoshrimpy.quik.common.base.QkRealmAdapter
+import dev.octoshrimpy.quik.common.motion.Motion
+import dev.octoshrimpy.quik.common.motion.MotionPolicy
+import dev.octoshrimpy.quik.common.motion.animateAppear
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
@@ -36,7 +42,12 @@ import dev.octoshrimpy.quik.common.util.extensions.setTint
 import dev.octoshrimpy.quik.databinding.ConversationListItemBinding
 import dev.octoshrimpy.quik.model.Conversation
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
+import dev.octoshrimpy.quik.util.Preferences
+import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.CompositeDisposable
+import io.reactivex.rxkotlin.plusAssign
+import io.realm.OrderedRealmCollection
+import io.reactivex.Observable
 import javax.inject.Inject
 
 class ConversationsAdapter @Inject constructor(
@@ -44,15 +55,28 @@ class ConversationsAdapter @Inject constructor(
     private val context: Context,
     private val dateFormatter: DateFormatter,
     private val navigator: Navigator,
-    private val phoneNumberUtils: PhoneNumberUtils
+    private val phoneNumberUtils: PhoneNumberUtils,
+    private val prefs: Preferences,
+    private val motionPolicy: MotionPolicy
 ) : QkRealmAdapter<Conversation, QkBindingViewHolder<ConversationListItemBinding>>() {
     private val disposables = CompositeDisposable()
+    private val appearTracker = ListAppearTracker()
+    private var recyclerView: RecyclerView? = null
+    private var durationsCaptured = false
+    private var defaultDurations = ItemDurations(0L, 0L, 0L, 0L)
+    private var shownAvatars = true
+    private var shownShape = Preferences.AVATAR_SHAPE_CIRCLE
 
     var hasScheduledConversation: Set<Long> = emptySet()
         set(value) {
             if (field == value) return
+            val changed = ListDisplay.changedIds(field, value)
             field = value
-            notifyDataSetChanged()
+            // Rebind only the rows whose scheduled badge flipped instead of invalidating everything
+            val rows = data ?: return
+            for (position in 0 until rows.size) {
+                if (rows[position]?.id in changed) notifyItemChanged(position)
+            }
         }
 
     init {
@@ -112,7 +136,13 @@ class ConversationsAdapter @Inject constructor(
 
         holder.itemView.isActivated = isSelected(conversation.id)
 
-        binding.avatars.recipients = conversation.recipients
+        val showAvatar = ListDisplay.showAvatar(prefs.avatarsInList.get())
+        binding.avatars.isVisible = showAvatar
+        if (showAvatar) {
+            // Recipients first: a recycled view still holds the previous (possibly deleted) rows
+            binding.avatars.recipients = conversation.recipients
+            binding.avatars.setShape(prefs.avatarShape.get())
+        }
         binding.title.collapseEnabled = conversation.recipients.size > 1
         binding.title.text = buildSpannedString {
             append(conversation.getTitle())
@@ -131,6 +161,87 @@ class ConversationsAdapter @Inject constructor(
 
         binding.pinned.isVisible = conversation.pinned
         binding.unread.setTint(theme)
+
+        // Rows appear once, on the first data load; every other bind (rebind, scroll, update) shows the final state
+        if (appearTracker.shouldAnimate(conversation.id)) {
+            binding.content.animateAppear(
+                motionPolicy, Motion.LIST_TRANSLATE_DP, startDelay = motionPolicy.staggerDelay(position)
+            )
+        } else {
+            binding.content.showFinalState()
+        }
+    }
+
+    /**
+     * Reduce motion (system scale 0 or the in-app toggle): every item animation gets duration 0. The animator itself
+     * is never swapped (setItemAnimator mid-layout can corrupt the recycler's scrap state), only its durations.
+     */
+    private fun applyItemAnimator() {
+        val animator = recyclerView?.itemAnimator ?: return
+        val on = motionPolicy.enabled()
+        animator.addDuration = if (on) defaultDurations.add else 0L
+        animator.removeDuration = if (on) defaultDurations.remove else 0L
+        animator.moveDuration = if (on) defaultDurations.move else 0L
+        animator.changeDuration = if (on) defaultDurations.change else 0L
+    }
+
+    override fun updateData(data: OrderedRealmCollection<Conversation>?) {
+        super.updateData(data)
+        applyItemAnimator()
+
+        if (appearTracker.onDataDelivered(data?.isLoaded == true, data?.size ?: 0)) {
+            // Rows are bound during the next layout pass; close the window right before that frame is drawn
+            val observer = recyclerView?.viewTreeObserver ?: return
+            observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    recyclerView?.viewTreeObserver?.removeOnPreDrawListener(this)
+                    appearTracker.onFirstDraw()
+                    return true
+                }
+            })
+        }
+    }
+
+    private fun View.showFinalState() {
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        scaleX = 1f
+        scaleY = 1f
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        this.recyclerView = recyclerView
+        // The RecyclerView's own add/remove animations fight our first-load appear animation (they reset the same
+        // view properties, leaving rows at alpha 0), so they are suppressed while that window is open.
+        // Installed here, before the first layout; never swapped while laying out.
+        if (recyclerView.itemAnimator !is ListItemAnimator) {
+            recyclerView.itemAnimator = ListItemAnimator { appearTracker.isOpen || !motionPolicy.enabled() }
+        }
+        recyclerView.itemAnimator?.let {
+            // Remember the library defaults once; a re-attach must not capture our zeroed values
+            if (!durationsCaptured) {
+                defaultDurations = ItemDurations(it.addDuration, it.removeDuration, it.moveDuration, it.changeDuration)
+                durationsCaptured = true
+            }
+        }
+        (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        applyItemAnimator()
+
+        // Avatar visibility/shape are bound per row, so rebind when either preference changes
+        shownAvatars = prefs.avatarsInList.get()
+        shownShape = prefs.avatarShape.get()
+        disposables += Observable
+            .merge(prefs.avatarsInList.asObservable().map { }, prefs.avatarShape.asObservable().map { })
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe {
+                if (shownAvatars != prefs.avatarsInList.get() || shownShape != prefs.avatarShape.get()) {
+                    shownAvatars = prefs.avatarsInList.get()
+                    shownShape = prefs.avatarShape.get()
+                    notifyDataSetChanged()
+                }
+            }
     }
 
     override fun getItemId(position: Int): Long {
@@ -143,8 +254,10 @@ class ConversationsAdapter @Inject constructor(
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
+        this.recyclerView = null
         disposables.clear()
     }
 
-
 }
+
+private data class ItemDurations(val add: Long, val remove: Long, val move: Long, val change: Long)

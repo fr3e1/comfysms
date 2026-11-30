@@ -24,6 +24,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import androidx.core.content.ContextCompat
 import android.media.AudioManager.GET_DEVICES_INPUTS
 
 
@@ -45,9 +46,10 @@ class BluetoothMicManager(
 
     init {
         // register for bluetooth sco broadcast intents
-        context.registerReceiver(this, IntentFilter().apply {
+        // system (sticky) broadcast: delivered to non-exported receivers too
+        ContextCompat.registerReceiver(context, this, IntentFilter().apply {
             addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
-        })
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     var device: AudioDeviceInfo? = null

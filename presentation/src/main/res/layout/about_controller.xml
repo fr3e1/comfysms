@@ -28,10 +28,30 @@
         android:id="@+id/preferences"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:animateLayoutChanges="true"
         android:orientation="vertical"
         android:paddingTop="8dp"
         android:paddingBottom="8dp">
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyAttribution"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_summary"
+            app:title="@string/comfy_about_title" />
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyQuik"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_quik_link"
+            app:title="@string/comfy_about_quik_title" />
+
+        <dev.octoshrimpy.quik.common.widget.PreferenceView
+            android:id="@+id/comfyQksms"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:summary="@string/comfy_about_qksms_link"
+            app:title="@string/comfy_about_qksms_title" />
 
         <dev.octoshrimpy.quik.common.widget.PreferenceView
             android:id="@+id/version"
@@ -60,13 +80,6 @@
             android:layout_height="wrap_content"
             app:summary="@string/about_changelog"
             app:title="@string/about_changelog_title" />
-
-        <dev.octoshrimpy.quik.common.widget.PreferenceView
-            android:id="@+id/contact"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:summary="@string/about_contact"
-            app:title="@string/about_contact_title" />
 
         <dev.octoshrimpy.quik.common.widget.PreferenceView
             android:id="@+id/license"

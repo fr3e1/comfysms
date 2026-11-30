@@ -20,8 +20,11 @@ package dev.octoshrimpy.quik.common.util
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
 import androidx.core.content.res.getColorOrThrow
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.theme.DynamicColorSource
+import dev.octoshrimpy.quik.common.theme.ThemeResolver
 import dev.octoshrimpy.quik.common.util.extensions.getColorCompat
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.util.Preferences
@@ -34,7 +37,8 @@ import kotlin.math.pow
 @Singleton
 class Colors @Inject constructor(
     private val context: Context,
-    private val prefs: Preferences
+    private val prefs: Preferences,
+    private val dynamicColorSource: DynamicColorSource
 ) {
 
     data class Theme(val theme: Int, private val colors: Colors) {
@@ -73,27 +77,31 @@ class Colors @Inject constructor(
     private val minimumContrastRatio = 2
 
     // Cache these values so they don't need to be recalculated
-    private val primaryTextLuminance = measureLuminance(context.getColorCompat(R.color.textPrimaryDark))
     private val secondaryTextLuminance = measureLuminance(context.getColorCompat(R.color.textSecondaryDark))
     private val tertiaryTextLuminance = measureLuminance(context.getColorCompat(R.color.textTertiaryDark))
 
     fun theme(recipient: Recipient? = null): Theme {
-        val pref = prefs.theme(recipient?.id ?: 0)
-        val color = when {
-            recipient == null || !prefs.autoColor.get() || pref.isSet -> pref.get()
-            else -> generateColor(recipient)
-        }
-        return Theme(color, this)
+        val override = if (recipient != null && prefs.theme(recipient.id).isSet) prefs.theme(recipient.id).get() else null
+        val custom = if (recipient != null && prefs.autoColor.get() && prefs.themeSource.get() == Preferences.THEME_SOURCE_CUSTOM)
+            generateColor(recipient)
+        else
+            prefs.theme().get()
+        val source = prefs.themeSource.get()
+        // Only query the platform palette when it can actually decide the accent
+        val dynamic = if (source == Preferences.THEME_SOURCE_DYNAMIC && override == null) dynamicColorSource.primary() else null
+        val accent = ThemeResolver.accent(source, Build.VERSION.SDK_INT, dynamic, custom, override)
+        return Theme(accent, this)
     }
 
     fun themeObservable(recipient: Recipient? = null): Observable<Theme> {
-        val pref = when {
-            recipient == null -> prefs.theme()
-            prefs.autoColor.get() -> prefs.theme(recipient.id, generateColor(recipient))
-            else -> prefs.theme(recipient.id, prefs.theme().get())
-        }
-        return pref.asObservable()
-                .map { color -> Theme(color, this) }
+        val sources = mutableListOf<Observable<*>>(
+            prefs.theme().asObservable(),
+            prefs.themeSource.asObservable(),
+            prefs.autoColor.asObservable())
+        if (recipient != null) sources += prefs.theme(recipient.id).asObservable()
+        return Observable.merge(sources)
+                .map { theme(recipient) }
+                .distinctUntilChanged()
     }
 
     fun highlightColorForTheme(theme: Int): Int = FloatArray(3)
@@ -101,12 +109,7 @@ class Colors @Inject constructor(
             .let { hsv -> hsv.apply { set(2, 0.75f) } } // 75% value
             .let { hsv -> Color.HSVToColor(85, hsv) } // 33% alpha
 
-    fun textPrimaryOnThemeForColor(color: Int): Int = color
-            .let { theme -> measureLuminance(theme) }
-            .let { themeLuminance -> primaryTextLuminance / themeLuminance }
-            .let { contrastRatio -> contrastRatio < minimumContrastRatio }
-            .let { contrastRatio -> if (contrastRatio) R.color.textPrimary else R.color.textPrimaryDark }
-            .let { res -> context.getColorCompat(res) }
+    fun textPrimaryOnThemeForColor(color: Int): Int = ContrastUtils.textColorFor(color)
 
     fun textSecondaryOnThemeForColor(color: Int): Int = color
             .let { theme -> measureLuminance(theme) }
