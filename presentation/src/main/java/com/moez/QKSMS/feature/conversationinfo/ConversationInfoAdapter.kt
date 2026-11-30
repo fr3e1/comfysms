@@ -31,6 +31,7 @@ class ConversationInfoAdapter @Inject constructor(
     val themeClicks: Subject<Long> = PublishSubject.create()
     val nameClicks: Subject<Unit> = PublishSubject.create()
     val notificationClicks: Subject<Unit> = PublishSubject.create()
+    val chatBackgroundClicks: Subject<Unit> = PublishSubject.create()
     val markUnreadClicks: Subject<Unit> = PublishSubject.create()
     val archiveClicks: Subject<Unit> = PublishSubject.create()
     val blockClicks: Subject<Unit> = PublishSubject.create()
@@ -66,6 +67,7 @@ class ConversationInfoAdapter @Inject constructor(
                 QkViewHolder(binding.root).apply {
                     binding.groupName.clicks().subscribe(nameClicks)
                     binding.notifications.clicks().subscribe(notificationClicks)
+                    binding.chatBackground.clicks().subscribe(chatBackgroundClicks)
                     binding.markUnread.clicks().subscribe(markUnreadClicks)
                     binding.archive.clicks().subscribe(archiveClicks)
                     binding.block.clicks().subscribe(blockClicks)

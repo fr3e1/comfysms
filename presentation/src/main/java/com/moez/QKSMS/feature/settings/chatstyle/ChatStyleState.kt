@@ -18,5 +18,5 @@
  */
 package dev.octoshrimpy.quik.feature.settings.chatstyle
 
-/** [hasImage]: the chat background is currently an imported image, so "Remove image" is offered. */
-data class ChatStyleState(val hasImage: Boolean = false)
+/** [matchColorsOn]: the global "Match bubble colours" opt-in is on, so the hint row about it is shown. */
+data class ChatStyleState(val matchColorsOn: Boolean = false)

@@ -26,6 +26,7 @@ import android.widget.ScrollView
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.ContrastUtils
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.util.Preferences
@@ -34,6 +35,11 @@ import dev.octoshrimpy.quik.util.Preferences
 object ChatStyleColorDialog {
 
     private const val COLUMNS = 5
+    private val BACKGROUND_SHADES = listOf(0, 2, 8, 9)
+
+    /** The solid-colour choices for a chat background: light and dark shades of the material palette. */
+    fun backgroundPalette(colors: Colors): List<Int> =
+        BACKGROUND_SHADES.flatMap { shade -> colors.materialColors.map { hue -> hue[shade] } }
 
     /** [onSelected] gets the chosen colour, or [Preferences.COLOR_AUTO] from the Auto button (only if [showAuto]). */
     fun show(

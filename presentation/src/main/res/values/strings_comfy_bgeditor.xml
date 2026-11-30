@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <string name="comfy_bgeditor_preview_description">Background preview. Drag to reposition the image.</string>
+    <string name="comfy_bgeditor_mode_title">Background type</string>
+    <string name="comfy_bgeditor_mode_use_global">Use global background</string>
+    <string name="comfy_bgeditor_choose_image">Choose image</string>
+    <string name="comfy_bgeditor_dim">Dim</string>
+    <string name="comfy_bgeditor_blur">Blur</string>
+    <string name="comfy_bgeditor_zoom">Zoom</string>
+    <string name="comfy_bgeditor_dim_value">Dim %1$d%%</string>
+    <string name="comfy_bgeditor_blur_value">Blur %1$d</string>
+    <string name="comfy_bgeditor_zoom_value">Zoom %1$d%%</string>
+    <string name="comfy_bgeditor_reset_position">Reset position</string>
+    <string name="comfy_bgeditor_auto_dim_title">Auto dim for readability</string>
+    <string name="comfy_bgeditor_auto_dim_summary">Darken bright images more so text stays readable</string>
+    <string name="comfy_bgeditor_match_title">Match bubble colours</string>
+    <string name="comfy_bgeditor_match_summary">Bubble colours follow the image</string>
+    <string name="comfy_bgeditor_tristate_inherit">Same as global</string>
+    <string name="comfy_bgeditor_tristate_off">Off</string>
+    <string name="comfy_bgeditor_tristate_on">On</string>
+    <string name="comfy_bgeditor_reset_global">Reset to global</string>
+    <string name="comfy_bgeditor_reset_global_message">This chat will use the global background and its settings again. Its own image is deleted.</string>
+    <string name="comfy_bgeditor_reset_confirm">Reset</string>
+    <string name="comfy_bgeditor_sample_incoming">Incoming sample message</string>
+    <string name="comfy_bgeditor_sample_outgoing">Outgoing sample message</string>
+    <string name="comfy_chat_style_match_hint">Bubble colours follow the background in chats with an image</string>
+</resources>
