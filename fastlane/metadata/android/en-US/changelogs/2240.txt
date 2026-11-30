@@ -1,0 +1,9 @@
+ComfySMS 4.3.7-comfy.2
+- docs: self-hosted F-Droid repo release steps
+- icon: ComfySMS launcher icon
+- release: IzzyOnDroid prep
+- docs: banner, screenshots, compact README
+- docs: README for M1.1 per-chat backgrounds
+- fix(chatbackgroundeditor): clear preview Glide request via application context (rotation crash)
+- fix(compose): anchor chat background to the window top inside the inset padding (M1.1 G5 r2)
+- fix(chatbackgroundeditor): thread id in controller args, cached preview bitmap, drop-im

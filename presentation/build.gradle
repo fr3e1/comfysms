@@ -21,7 +21,7 @@ apply plugin: 'realm-android' // Realm needs to be before Kotlin or the build wi
 apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 
-def appVersionName = '4.3.7-comfy.1'
+def appVersionName = '4.3.7-comfy.2'
 base.archivesName = "ComfySMS-v${appVersionName}"
 
 android {
@@ -35,7 +35,7 @@ android {
         applicationId 'app.comfysms'
         minSdk 23
         targetSdk 36
-        versionCode 2239
+        versionCode 2240
         versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
