@@ -18,23 +18,18 @@
  */
 package dev.octoshrimpy.quik.feature.settings.chatstyle
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import com.bluelinelabs.conductor.RouterTransaction
 import com.f2prateek.rx.preferences2.Preference
 import com.jakewharton.rxbinding2.view.clicks
-import com.uber.autodispose.android.lifecycle.scope
-import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.QkChangeHandler
 import dev.octoshrimpy.quik.common.base.QkController
 import dev.octoshrimpy.quik.common.bubble.BubbleColors
 import dev.octoshrimpy.quik.common.bubble.BubbleDrawableFactory
@@ -45,8 +40,8 @@ import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.common.util.extensions.resolveThemeColor
 import dev.octoshrimpy.quik.databinding.ChatStyleControllerBinding
-import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundImportError
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
+import dev.octoshrimpy.quik.feature.chatbackgroundeditor.ChatBackgroundEditorController
 import dev.octoshrimpy.quik.injection.appComponent
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
@@ -58,9 +53,7 @@ import javax.inject.Inject
 class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleView, ChatStyleState, ChatStylePresenter>(), ChatStyleView {
 
     companion object {
-        private const val REQUEST_PICK_IMAGE = 3101
         private val BUBBLE_SHADES = listOf(3, 5, 8)
-        private val BACKGROUND_SHADES = listOf(0, 2, 8, 9)
     }
 
     @Inject override lateinit var presenter: ChatStylePresenter
@@ -73,15 +66,10 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
     private val bubbleStyleSelected = PublishSubject.create<Int>()
     private val incomingColorSelected = PublishSubject.create<Int>()
     private val outgoingColorSelected = PublishSubject.create<Int>()
-    private val backgroundModeSelected = PublishSubject.create<Int>()
-    private val backgroundColorSelected = PublishSubject.create<Int>()
-    private val imagePicked = PublishSubject.create<Uri>()
-    private val imageRemoved = PublishSubject.create<Unit>()
     private val timestampModeSelected = PublishSubject.create<Int>()
     private val avatarsInChatToggled = PublishSubject.create<Boolean>()
 
-    private var hasImage = false
-    private var pendingImage: Uri? = null
+    private var matchHintVisible = false
     private var syncingRadios = false
     private var incomingRevealed = false
     private var outgoingRevealed = false
@@ -118,7 +106,7 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
                     outgoingColorSelected::onNext)
             }
         viewDisposables += binding.background.clicks()
-            .subscribe { showBackgroundDialog() }
+            .subscribe { showBackgroundEditor() }
         viewDisposables += binding.timestamps.clicks()
             .subscribe { showTimestampDialog() }
         viewDisposables += binding.avatarsInChat.clicks()
@@ -130,10 +118,10 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
 
         // Observed on the main thread: the preview re-binds synchronously in the emission callback.
         val watched = listOf<Preference<*>>(
-            prefs.bubbleStyle, prefs.bubbleInColor, prefs.bubbleOutColor, prefs.chatBackground,
-            prefs.chatBackgroundColor, prefs.chatBackgroundImageVersion, prefs.timestampMode,
+            prefs.bubbleStyle, prefs.bubbleInColor, prefs.bubbleOutColor, prefs.timestampMode,
             prefs.avatarsInChat, prefs.avatarShape)
         viewDisposables += Observable.merge(watched.map { pref -> pref.asObservable().skip(1).map { Unit } })
+            .mergeWith(backgroundRenderer.changes(0))
             .mergeWith(colors.themeObservable().skip(1).map { Unit })
             .subscribe {
                 binding.previewContainer.beginStyleTransition(motionPolicy)
@@ -149,7 +137,6 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
         presenter.bindIntents(this)
         setTitle(R.string.comfy_chat_style_title)
         showBackButton(true)
-        flushPendingImage()
     }
 
     override fun onDestroyView(view: View) {
@@ -158,44 +145,16 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
         super.onDestroyView(view)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_PICK_IMAGE || resultCode != Activity.RESULT_OK) return
-        pendingImage = data?.data
-        if (isAttached) flushPendingImage()
-    }
-
-    private fun flushPendingImage() {
-        pendingImage?.let { uri ->
-            pendingImage = null
-            imagePicked.onNext(uri)
-        }
-    }
-
     override fun render(state: ChatStyleState) {
-        hasImage = state.hasImage
+        matchHintVisible = state.matchColorsOn
+        if (viewReady) binding.matchHint.isVisible = matchHintVisible
     }
 
     override fun bubbleStyleSelected(): Observable<Int> = bubbleStyleSelected
     override fun incomingColorSelected(): Observable<Int> = incomingColorSelected
     override fun outgoingColorSelected(): Observable<Int> = outgoingColorSelected
-    override fun backgroundModeSelected(): Observable<Int> = backgroundModeSelected
-    override fun backgroundColorSelected(): Observable<Int> = backgroundColorSelected
-    override fun imagePicked(): Observable<Uri> = imagePicked
-    override fun imageRemoved(): Observable<Unit> = imageRemoved
     override fun timestampModeSelected(): Observable<Int> = timestampModeSelected
     override fun avatarsInChatToggled(): Observable<Boolean> = avatarsInChatToggled
-
-    override fun showImportError(error: ChatBackgroundImportError) {
-        val message = when (error) {
-            ChatBackgroundImportError.UNSAFE_URI -> R.string.comfy_chat_bg_error_unsafe_uri
-            ChatBackgroundImportError.TOO_LARGE -> R.string.comfy_chat_bg_error_too_large
-            ChatBackgroundImportError.UNREADABLE -> R.string.comfy_chat_bg_error_unreadable
-            ChatBackgroundImportError.BAD_DIMENSIONS -> R.string.comfy_chat_bg_error_bad_dimensions
-            ChatBackgroundImportError.IO -> R.string.comfy_chat_bg_error_io
-        }
-        activity?.let { Toast.makeText(it, message, Toast.LENGTH_LONG).show() }
-    }
 
     /** Re-binds the preview card and the setting rows from the current preferences. */
     private fun render() {
@@ -213,7 +172,7 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
         binding.previewOutgoing.background = bubbleFactory.create(style, BubblePosition.ONLY, true, outgoingFill, isRtl)
         binding.previewOutgoing.setTextColor(BubbleColors.textColor(outgoingFill))
 
-        backgroundRenderer.apply(binding.previewBackground, theme)
+        backgroundRenderer.apply(binding.previewBackground, theme, 0)
 
         binding.previewAvatar.isVisible = prefs.avatarsInChat.get()
         binding.previewAvatar.background = GradientDrawable().apply {
@@ -226,8 +185,8 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
         }
         binding.previewAvatar.setColorFilter(theme.textPrimary)
 
-        backgroundRenderer.styleTimestamp(binding.previewTimeIncoming)
-        backgroundRenderer.styleTimestamp(binding.previewTimeOutgoing)
+        backgroundRenderer.styleTimestamp(binding.previewTimeIncoming, 0)
+        backgroundRenderer.styleTimestamp(binding.previewTimeOutgoing, 0)
 
         val timestamps = prefs.timestampMode.get()
         binding.previewTimeIncoming.isVisible = when (timestamps) {
@@ -249,7 +208,8 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
         binding.outgoingColor.widget?.backgroundTintList = android.content.res.ColorStateList.valueOf(outgoingFill)
         binding.outgoingColor.summary = colorSummary(prefs.bubbleOutColor.get())
 
-        binding.background.summary = context.getString(when (prefs.chatBackground.get()) {
+        binding.matchHint.isVisible = matchHintVisible
+        binding.background.summary = context.getString(when (backgroundRenderer.effective(0).mode) {
             Preferences.CHAT_BG_SOLID -> R.string.comfy_chat_bg_solid
             Preferences.CHAT_BG_GRADIENT -> R.string.comfy_chat_bg_gradient
             Preferences.CHAT_BG_IMAGE -> R.string.comfy_chat_bg_image
@@ -310,38 +270,10 @@ class ChatStyleController : QkController<ChatStyleControllerBinding, ChatStyleVi
             .show()
     }
 
-    private fun showBackgroundDialog() {
-        val activity = activity ?: return
-        val entries = mutableListOf(
-            R.string.comfy_chat_bg_none, R.string.comfy_chat_bg_solid,
-            R.string.comfy_chat_bg_gradient, R.string.comfy_chat_bg_image)
-        if (hasImage) entries += R.string.comfy_chat_bg_remove_image
-
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.comfy_chat_bg_title)
-            .setItems(entries.map(activity::getString).toTypedArray()) { _, which ->
-                when (entries[which]) {
-                    R.string.comfy_chat_bg_none -> backgroundModeSelected.onNext(Preferences.CHAT_BG_NONE)
-                    R.string.comfy_chat_bg_gradient -> backgroundModeSelected.onNext(Preferences.CHAT_BG_GRADIENT)
-                    R.string.comfy_chat_bg_solid -> showPalette(R.string.comfy_chat_bg_solid, BACKGROUND_SHADES,
-                        prefs.chatBackgroundColor.get(), false, backgroundColorSelected::onNext)
-                    R.string.comfy_chat_bg_image -> pickImage()
-                    R.string.comfy_chat_bg_remove_image -> imageRemoved.onNext(Unit)
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun pickImage() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("image/*")
-        try {
-            startActivityForResult(intent, REQUEST_PICK_IMAGE)
-        } catch (e: ActivityNotFoundException) {
-            activity?.let { Toast.makeText(it, R.string.comfy_chat_bg_no_picker, Toast.LENGTH_LONG).show() }
-        }
+    private fun showBackgroundEditor() {
+        router.pushController(RouterTransaction.with(ChatBackgroundEditorController(0))
+            .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+            .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }
 
 }

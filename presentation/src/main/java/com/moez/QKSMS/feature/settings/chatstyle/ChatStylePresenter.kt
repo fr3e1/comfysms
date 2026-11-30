@@ -21,23 +21,18 @@ package dev.octoshrimpy.quik.feature.settings.chatstyle
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.common.base.QkPresenter
-import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundImportError
-import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundStore
 import dev.octoshrimpy.quik.util.Preferences
-import io.reactivex.Maybe
-import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.plusAssign
-import io.reactivex.schedulers.Schedulers
 import javax.inject.Inject
 
 class ChatStylePresenter @Inject constructor(
-    private val prefs: Preferences,
-    private val store: ChatBackgroundStore
+    private val prefs: Preferences
 ) : QkPresenter<ChatStyleView, ChatStyleState>(ChatStyleState()) {
 
     init {
-        disposables += prefs.chatBackground.asObservable()
-            .subscribe { mode -> newState { copy(hasImage = mode == Preferences.CHAT_BG_IMAGE) } }
+        // Global scope (threadId 0): the hint about matched bubble colours follows the global opt-in.
+        disposables += prefs.chatBackgroundMatchColors(0).asObservable()
+            .subscribe { value -> newState { copy(matchColorsOn = value == Preferences.TRISTATE_ON) } }
     }
 
     override fun bindIntents(view: ChatStyleView) {
@@ -62,33 +57,6 @@ class ChatStylePresenter @Inject constructor(
         view.avatarsInChatToggled()
             .autoDisposable(view.scope())
             .subscribe { prefs.avatarsInChat.set(it) }
-
-        view.backgroundModeSelected()
-            .doOnNext { mode -> prefs.chatBackground.set(mode) }
-            .observeOn(Schedulers.io())
-            .autoDisposable(view.scope())
-            .subscribe { store.clearImage() }   // leaving image mode: drop the stored copy
-
-        view.backgroundColorSelected()
-            .doOnNext { color ->
-                prefs.chatBackgroundColor.set(color)
-                prefs.chatBackground.set(Preferences.CHAT_BG_SOLID)
-            }
-            .observeOn(Schedulers.io())
-            .autoDisposable(view.scope())
-            .subscribe { store.clearImage() }
-
-        view.imageRemoved()
-            .observeOn(Schedulers.io())
-            .autoDisposable(view.scope())
-            .subscribe { store.clearImage() }
-
-        view.imagePicked()
-            .observeOn(Schedulers.io())
-            .flatMapMaybe { uri -> Maybe.fromCallable<ChatBackgroundImportError> { store.importImage(uri) } }   // empty = success
-            .observeOn(AndroidSchedulers.mainThread())
-            .autoDisposable(view.scope())
-            .subscribe(view::showImportError)
     }
 
 }

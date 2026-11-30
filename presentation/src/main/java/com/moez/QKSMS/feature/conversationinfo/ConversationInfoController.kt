@@ -35,6 +35,7 @@ import dev.octoshrimpy.quik.common.util.extensions.scrapViews
 import dev.octoshrimpy.quik.common.widget.TextInputDialog
 import dev.octoshrimpy.quik.databinding.ConversationInfoControllerBinding
 import dev.octoshrimpy.quik.feature.blocking.BlockingDialog
+import dev.octoshrimpy.quik.feature.chatbackgroundeditor.ChatBackgroundEditorController
 import dev.octoshrimpy.quik.feature.conversationinfo.injection.ConversationInfoModule
 import dev.octoshrimpy.quik.feature.themepicker.ThemePickerController
 import dev.octoshrimpy.quik.injection.appComponent
@@ -87,6 +88,9 @@ class ConversationInfoController(
 
     override fun onAttach(view: View) {
         super.onAttach(view)
+        adapter.chatBackgroundClicks
+                .autoDisposable(scope())
+                .subscribe { showChatBackgroundEditor() }
         presenter.bindIntents(this)
         setTitle(R.string.info_title)
         showBackButton(true)
@@ -118,6 +122,12 @@ class ConversationInfoController(
 
     override fun showThemePicker(recipientId: Long) {
         router.pushController(RouterTransaction.with(ThemePickerController(recipientId))
+                .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
+                .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
+    }
+
+    private fun showChatBackgroundEditor() {
+        router.pushController(RouterTransaction.with(ChatBackgroundEditorController(threadId))
                 .pushChangeHandler(QkChangeHandler(motionPolicy.enabled()))
                 .popChangeHandler(QkChangeHandler(motionPolicy.enabled())))
     }

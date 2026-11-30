@@ -190,6 +190,19 @@
             tools:summary="None" />
 
         <dev.octoshrimpy.quik.common.widget.QkTextView
+            android:id="@+id/matchHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="72dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="8dp"
+            android:text="@string/comfy_chat_style_match_hint"
+            android:textColor="?android:attr/textColorSecondary"
+            android:visibility="gone"
+            app:textSize="tertiary" />
+
+        <dev.octoshrimpy.quik.common.widget.QkTextView
             style="@style/PreferenceCategory"
             android:text="@string/comfy_chat_style_category_messages" />
 
