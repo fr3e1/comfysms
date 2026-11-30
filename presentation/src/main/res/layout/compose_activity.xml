@@ -66,14 +66,13 @@
     <ImageView
         android:id="@+id/chatBackground"
         android:layout_width="0dp"
-        android:layout_height="0dp"
+        android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/messageList"
-        app:layout_constraintEnd_toEndOf="@id/messageList"
-        app:layout_constraintStart_toStartOf="@id/messageList"
-        app:layout_constraintTop_toTopOf="@id/messageList" />
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/messageList"
