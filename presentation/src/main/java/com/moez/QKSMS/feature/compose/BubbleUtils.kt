@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.feature.compose
 
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.model.Message
+import dev.octoshrimpy.quik.reaction.ReactionSender
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -29,10 +30,13 @@ object BubbleUtils {
 
     fun canGroup(message: Message, other: Message?): Boolean {
         if (other == null) return false
-        if (message.emojiReactions.isNotEmpty() || other.emojiReactions.isNotEmpty()) return false
+        if (hasDisplayedReactions(message) || hasDisplayedReactions(other)) return false
         val diff = TimeUnit.MILLISECONDS.toMinutes(abs(message.date - other.date))
         return message.compareSender(other) && diff < TIMESTAMP_THRESHOLD
     }
+
+    private fun hasDisplayedReactions(message: Message): Boolean =
+        message.emojiReactions.any { ReactionSender.isDisplayed(it.senderAddress) }
 
     fun getBubble(emojiOnly: Boolean, canGroupWithPrevious: Boolean, canGroupWithNext: Boolean, isMe: Boolean): Int {
         return when {

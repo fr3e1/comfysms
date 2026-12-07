@@ -57,11 +57,18 @@ import dev.octoshrimpy.quik.extensions.isVideo
 import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.interactor.ActionDelayedMessage
 import dev.octoshrimpy.quik.interactor.AddScheduledMessage
+import dev.octoshrimpy.quik.interactor.CancelPendingReaction
 import dev.octoshrimpy.quik.interactor.DeleteMessages
 import dev.octoshrimpy.quik.interactor.MarkRead
 import dev.octoshrimpy.quik.interactor.SendExistingMessage
 import dev.octoshrimpy.quik.interactor.SaveImage
 import dev.octoshrimpy.quik.interactor.SendNewMessage
+import dev.octoshrimpy.quik.interactor.ToggleReaction
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionSendTiming
+import dev.octoshrimpy.quik.model.EmojiReaction
+import dev.octoshrimpy.quik.reaction.ReactionOutcome
+import dev.octoshrimpy.quik.reaction.ReactionSender
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
 import dev.octoshrimpy.quik.manager.AlarmPolicy
 import dev.octoshrimpy.quik.manager.PermissionManager
@@ -132,6 +139,8 @@ class ComposeViewModel @Inject constructor(
     private val sendNewMessage: SendNewMessage,
     private val subscriptionManager: SubscriptionManagerCompat,
     private val saveImage: SaveImage,
+    private val toggleReaction: ToggleReaction,
+    private val cancelPendingReaction: CancelPendingReaction,
 ) : QkViewModel<ComposeView, ComposeState>(ComposeState(
         editingMode = threadId == 0L && addresses.isEmpty(),
         threadId = threadId,
@@ -771,22 +780,81 @@ class ComposeViewModel @Inject constructor(
             .autoDisposable(view.scope())
             .subscribe { view.showMessageLinkAskDialog(it) }
 
-        // Show reaction details popup
+        // Show reaction details popup (displayed rows only; shadows are never shown)
         view.reactionClickIntent
             .mapNotNull { messageId -> messageRepo.getMessage(messageId) }
             .withLatestFrom(conversation) { message, conv ->
-                message.emojiReactions.map { reaction ->
-                    val contactName = conv.recipients
-                        .firstOrNull { recipient ->
-                            phoneNumberUtils.compare(recipient.address, reaction.senderAddress)
+                message.emojiReactions
+                    .filter { reaction -> ReactionSender.isDisplayed(reaction.senderAddress) }
+                    .map { reaction ->
+                        val contactName = when (reaction.senderAddress) {
+                            EmojiReaction.SELF_ADDRESS -> context.getString(R.string.comfy_reactions_you)
+                            else -> conv.recipients
+                                .firstOrNull { recipient ->
+                                    phoneNumberUtils.compare(recipient.address, reaction.senderAddress)
+                                }
+                                ?.getDisplayName()
+                                ?: reaction.senderAddress
                         }
-                        ?.getDisplayName()
-                        ?: reaction.senderAddress
-                    "${reaction.emoji} $contactName"
-                }
+                        "${reaction.emoji} $contactName"
+                    }
             }
             .autoDisposable(view.scope())
             .subscribe { reactions -> view.showReactionsDialog(reactions) }
+
+        // Send, change or remove a reaction; the decision is made in ToggleReaction
+        view.reactionIntent
+            .observeOn(Schedulers.io())
+            .withLatestFrom(state, conversation) { tap, state, conversation -> Triple(tap, state, conversation) }
+            .mapNotNull { (tap, state, conversation) ->
+                if (!permissionManager.isDefaultSms()) {
+                    view.requestDefaultSms()
+                    return@mapNotNull null
+                }
+
+                if (!permissionManager.hasSendSms()) {
+                    view.requestSmsPermission()
+                    return@mapNotNull null
+                }
+
+                val delay = ReactionSendTiming.delayMs(
+                    prefs.sendDelay.get(),
+                    AlarmPolicy.choose(Build.VERSION.SDK_INT, permissionManager.hasExactAlarms())
+                )
+
+                val outcome = toggleReaction.run(
+                    ToggleReaction.Params(
+                        conversation.id,
+                        tap.messageId,
+                        tap.emoji,
+                        state.subscription?.subscriptionId,
+                        subscriptionManager.activeSubscriptionInfoList.map { it.subscriptionId },
+                        state.sendAsGroup,
+                        delay
+                    )
+                )
+                tap.messageId to outcome
+            }
+            .observeOn(AndroidSchedulers.mainThread())
+            .autoDisposable(view.scope())
+            .subscribe { (messageId, outcome) ->
+                view.clearSelection()
+                view.showReactionFeedback(
+                    ReactionFeedback.of(outcome), messageId, (outcome as? ReactionOutcome.Sent)?.delayMs ?: 0
+                )
+            }
+
+        // Undo a pending reaction
+        view.reactionUndoIntent
+            .observeOn(Schedulers.io())
+            .map { messageId ->
+                messageId to cancelPendingReaction.run(CancelPendingReaction.Params(messageId))
+            }
+            .observeOn(AndroidSchedulers.mainThread())
+            .autoDisposable(view.scope())
+            .subscribe { (messageId, outcome) ->
+                view.showReactionFeedback(ReactionFeedback.of(outcome), messageId, 0)
+            }
 
         // Set the current conversation
         Observables
