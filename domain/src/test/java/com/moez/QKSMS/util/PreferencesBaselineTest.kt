@@ -118,7 +118,8 @@ class PreferencesBaselineTest {
             "Integer|ledColor_\$threadId|, default.get()"
         )
         assertTrue("M1 keys missing: ${expected - added}", added.containsAll(expected))
-        assertEquals(expectedM11, added - expected)
+        val expectedM12 = setOf("Boolean|reactionsEnabled|, true")
+        assertEquals(expectedM11 + expectedM12, added - expected)
     }
 
     @Test

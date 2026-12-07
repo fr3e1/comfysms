@@ -23,6 +23,10 @@ import com.squareup.moshi.Moshi
 import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.model.EmojiReaction
 import dev.octoshrimpy.quik.model.Message
+import dev.octoshrimpy.quik.reaction.OwnReaction
+import dev.octoshrimpy.quik.reaction.ReactionLifecycle
+import dev.octoshrimpy.quik.reaction.ReactionSender
+import dev.octoshrimpy.quik.reaction.ReactionText
 import dev.octoshrimpy.quik.util.EmojiPatternStrings
 import io.realm.Realm
 import io.realm.Sort
@@ -45,22 +49,18 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         /** Give a bit of slack for messages potentially being in the wrong order */
         private const val MESSAGE_DATE_TOLERANCE_MS = 60_000L
         private const val MESSAGE_TRUNCATION_DELIMITER = "\u2026"
-        private const val GOOGLE_MESSAGE_REACTION_REGEX =
-            "(?s)^\u200a[^\u200b\u200a]*\u200b([^\u200b]*)\u200b[^\u200b\u200a]*\u200a(.*)\u200a[^\u200b\u200a]*\u200a\\Z"
-        private const val GOOGLE_MESSAGE_REACTION_REMOVAL_REGEX =
-            "(?s)^\u200a[^\u200c\u200a]*\u200c([^\u200c]*)\u200c[^\u200c\u200a]*\u200a(.*)\u200a[^\u200c\u200a]*\u200a\\Z"
     }
 
     // We use an ordered map to make sure we can test tapback regexes before generic ones
     private val reactionPatterns: LinkedHashMap<Regex, (MatchResult) -> ParsedEmojiReaction?> = linkedMapOf(
-        Regex(GOOGLE_MESSAGE_REACTION_REGEX) to { match ->
+        Regex(ReactionText.GOOGLE_ADDED_REGEX) to { match ->
             ParsedEmojiReaction(
             match.groupValues[1], match.groupValues[2]
             )
         }
     )
     private val removalPatterns: LinkedHashMap<Regex, (MatchResult) -> ParsedEmojiReaction?> = linkedMapOf(
-        Regex(GOOGLE_MESSAGE_REACTION_REMOVAL_REGEX) to { match ->
+        Regex(ReactionText.GOOGLE_REMOVED_REGEX) to { match ->
             ParsedEmojiReaction(
                 match.groupValues[1], match.groupValues[2], isRemoval = true
             )
@@ -158,7 +158,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             val match = pattern.find(body) ?: continue
             val result = parser(match) ?: continue
 
-            Timber.d("Reaction found with ${result.emoji}")
+            Timber.d("Reaction pattern matched")
             return result
         }
 
@@ -170,7 +170,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             val match = pattern.find(body) ?: continue
             val result = parser(match) ?: continue
 
-            Timber.d("Removal found with ${result.emoji}")
+            Timber.d("Removal pattern matched")
             return result
         }
 
@@ -230,7 +230,8 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         val startTime = System.currentTimeMillis()
         val originalMessageRegex = parseTruncatedMessages(originalMessageText)
         val match = candidates.find { message ->
-            originalMessageRegex.matches(message.getText(false).trim())
+            val text = message.getText(false)
+            originalMessageRegex.matches(text.trim()) || ReactionText.matchesQuote(text, originalMessageText)
         }
         Timber.d(
             "Scanned ${candidates.size} candidate emoji targets in " +
@@ -252,23 +253,25 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         realm: Realm,
     ) {
         if (targetMessage == null) {
-            Timber.w("Cannot remove emoji reaction '${reaction.emoji}': no target message found")
-            return
-        }
-
-        val existingReaction = targetMessage.emojiReactions.find { candidate ->
-            candidate.senderAddress == reactionMessage.address && candidate.emoji == reaction.emoji
-        }
-
-        if (existingReaction != null) {
-            existingReaction.deleteFromRealm()
-            Timber.d("Removed emoji reaction: ${reaction.emoji} to message ${targetMessage.id}")
+            Timber.w("Cannot remove emoji reaction from message ${reactionMessage.id}: no target message found")
         } else {
-            Timber.w("No existing emoji reaction found to remove: ${reaction.emoji} to message ${targetMessage.id}")
+            val sender = ReactionSender.of(reactionMessage.isMe(), reactionMessage.address)
+            val existingReaction = targetMessage.emojiReactions.find { candidate ->
+                candidate.senderAddress == sender && ReactionText.sameEmoji(candidate.emoji, reaction.emoji)
+            }
+
+            if (existingReaction != null) {
+                existingReaction.deleteFromRealm()
+                Timber.d("Removed emoji reaction from message ${targetMessage.id}")
+            } else {
+                Timber.w("No existing emoji reaction found to remove from message ${targetMessage.id}")
+            }
         }
 
-        reactionMessage.isEmojiReaction = true
-        realm.insertOrUpdate(reactionMessage)
+        reactionMessage.isEmojiReaction = ReactionLifecycle.hideOnParse(
+            reactionMessage.isMe(), targetMessage != null, ReactionText.isMarkerFormat(reactionMessage.getText(false))
+        )
+        if (reactionMessage.isEmojiReaction) realm.insertOrUpdate(reactionMessage)
     }
 
     override fun saveEmojiReaction(
@@ -277,6 +280,9 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         targetMessage: Message?,
         realm: Realm,
     ) {
+        // a failed own row stays a visible failed bubble with no chip
+        if (!ReactionLifecycle.parseAllowed(reactionMessage.isMe(), reactionMessage.isFailedMessage())) return
+
         if (parsedReaction.isRemoval) {
             removeEmojiReaction(reactionMessage, parsedReaction, targetMessage, realm)
             return
@@ -285,27 +291,120 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         val reaction = EmojiReaction().apply {
             id = keyManager.newId()
             reactionMessageId = reactionMessage.id
-            senderAddress = reactionMessage.address
+            senderAddress = ReactionSender.of(reactionMessage.isMe(), reactionMessage.address)
             emoji = parsedReaction.emoji
             originalMessageText = parsedReaction.originalMessage
             threadId = reactionMessage.threadId
         }
         realm.insertOrUpdate(reaction)
 
-        if (targetMessage != null) {
-            reactionMessage.isEmojiReaction = true
-            realm.insertOrUpdate(reactionMessage)
+        reactionMessage.isEmojiReaction = ReactionLifecycle.hideOnParse(
+            reactionMessage.isMe(), targetMessage != null, ReactionText.isMarkerFormat(reactionMessage.getText(false))
+        )
+        if (reactionMessage.isEmojiReaction) realm.insertOrUpdate(reactionMessage)
 
-            // Overwrite any previous reaction from this sender for this target
+        if (targetMessage != null) {
+            // Overwrite any previous reaction from this sender for this target (shadows have another sender)
             val priorFromSender = targetMessage.emojiReactions.filter { it.senderAddress == reaction.senderAddress }
             priorFromSender.forEach { it.deleteFromRealm() }
 
             targetMessage.emojiReactions.add(reaction)
 
-            Timber.i("Saved emoji reaction: ${reaction.emoji} to message ${targetMessage.id}")
+            Timber.i("Saved emoji reaction to message ${targetMessage.id}")
         } else {
-            Timber.w("No target message, cannot save emoji reaction: ${reaction.emoji}")
+            Timber.w("No target message, cannot save emoji reaction from message ${reactionMessage.id}")
         }
+    }
+
+    override fun getOwnReaction(targetMessageId: Long): OwnReaction? =
+        Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+            val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
+                ?: return@use null
+            val rows = target.emojiReactions.toList()
+            val now = System.currentTimeMillis()
+
+            fun pendingUntil(reactionMessageId: Long): Long =
+                realm.where(Message::class.java).equalTo("id", reactionMessageId).findFirst()
+                    ?.takeIf { it.isSending() && it.date > now }?.date ?: 0L
+
+            fun shadowOf(reactionMessageId: Long) =
+                rows.firstOrNull { it.senderAddress == ReactionSender.shadowOf(reactionMessageId) }
+
+            rows.lastOrNull { it.senderAddress == EmojiReaction.SELF_ADDRESS }?.let { live ->
+                return@use OwnReaction(
+                    emoji = live.emoji,
+                    reactionMessageId = live.reactionMessageId,
+                    pendingUntilMs = pendingUntil(live.reactionMessageId),
+                    pendingRemoval = false,
+                    restoresTo = shadowOf(live.reactionMessageId)?.emoji,
+                )
+            }
+
+            rows.filter { ReactionSender.isShadow(it.senderAddress) }
+                .mapNotNull { shadow ->
+                    ReactionSender.shadowOwner(shadow.senderAddress)?.let { owner -> owner to shadow }
+                }
+                .filter { (owner, _) ->
+                    realm.where(Message::class.java).equalTo("id", owner).findFirst()?.isSending() == true
+                }
+                .maxByOrNull { (owner, _) -> owner }
+                ?.let { (owner, shadow) ->
+                    OwnReaction(
+                        emoji = shadow.emoji,
+                        reactionMessageId = owner,
+                        pendingUntilMs = pendingUntil(owner),
+                        pendingRemoval = true,
+                        restoresTo = shadow.emoji,
+                    )
+                }
+        }
+
+    override fun applyOwnPending(
+        reactionMessage: Message,
+        reaction: ParsedEmojiReaction,
+        target: Message,
+        realm: Realm,
+    ) {
+        val shadowSender = ReactionSender.shadowOf(reactionMessage.id)
+        val own = target.emojiReactions.filter { it.senderAddress == EmojiReaction.SELF_ADDRESS }
+        if (reaction.isRemoval) {
+            own.filter { ReactionText.sameEmoji(it.emoji, reaction.emoji) }
+                .forEach { it.senderAddress = shadowSender }
+        } else {
+            own.forEach { it.senderAddress = shadowSender }
+            val row = EmojiReaction().apply {
+                id = keyManager.newId()
+                reactionMessageId = reactionMessage.id
+                senderAddress = EmojiReaction.SELF_ADDRESS
+                emoji = reaction.emoji
+                originalMessageText = reaction.originalMessage
+                threadId = reactionMessage.threadId
+            }
+            target.emojiReactions.add(realm.copyToRealm(row))
+        }
+        reactionMessage.isEmojiReaction = true
+    }
+
+    override fun settleOwn(
+        reactionMessageId: Long,
+        settlement: ReactionLifecycle.Settlement,
+        realm: Realm,
+    ) {
+        val shadows = realm.where(EmojiReaction::class.java)
+            .equalTo("senderAddress", ReactionSender.shadowOf(reactionMessageId))
+            .findAll()
+            .toList()
+        if (!ReactionLifecycle.restoresShadows(settlement)) {
+            shadows.forEach { it.deleteFromRealm() }
+            return
+        }
+        realm.where(EmojiReaction::class.java)
+            .equalTo("reactionMessageId", reactionMessageId)
+            .equalTo("senderAddress", EmojiReaction.SELF_ADDRESS)
+            .findAll()
+            .deleteAllFromRealm()
+        shadows.forEach { it.senderAddress = EmojiReaction.SELF_ADDRESS }
     }
 
     override fun deleteAndReparseAllEmojiReactions(realm: Realm, onProgress: (SyncRepository.SyncProgress) -> Unit) {
