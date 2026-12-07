@@ -51,6 +51,7 @@ import dev.octoshrimpy.quik.common.bubble.BubbleShapeSpec
 import dev.octoshrimpy.quik.common.motion.Motion
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
 import dev.octoshrimpy.quik.common.motion.animateAppear
+import dev.octoshrimpy.quik.common.motion.morphIn
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
 import dev.octoshrimpy.quik.common.util.TextViewStyler
@@ -70,11 +71,16 @@ import dev.octoshrimpy.quik.feature.chatbackground.BubblePair
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
 import dev.octoshrimpy.quik.feature.extensions.isEmojiOnly
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionBarTrigger
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionRequest
 import dev.octoshrimpy.quik.model.Conversation
+import dev.octoshrimpy.quik.model.EmojiReaction
 import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.databinding.MessageListItemInBinding
 import dev.octoshrimpy.quik.databinding.MessageListItemOutBinding
+import dev.octoshrimpy.quik.reaction.ReactionPolicy
+import dev.octoshrimpy.quik.reaction.ReactionSender
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.disposables.Disposable
@@ -121,6 +127,17 @@ class MessagesAdapter @Inject constructor(
     val resendClicks: Subject<Long> = PublishSubject.create()
     val partContextMenuRegistrar: Subject<View> = PublishSubject.create()
     val reactionClicks: Subject<Long> = PublishSubject.create()
+    val reactionRequests: Subject<ReactionRequest> = PublishSubject.create()
+
+    // size of the selection, kept from this adapter's own (synchronous) selectionChanges
+    private var selectedCount = 0
+
+    // chip text last shown per message id, so a later change can animate and the first bind does not
+    private val shownChipText = HashMap<Long, String>()
+
+    init {
+        selectionChanges.subscribe { selectedCount = it.size }
+    }
 
     var data: Pair<Conversation, RealmResults<Message>>? = null
         set(value) {
@@ -241,8 +258,21 @@ class MessagesAdapter @Inject constructor(
             }
             view.setOnLongClickListener {
                 getItem(adapterPosition)?.let {
+                    val before = selectedCount
                     toggleSelection(it.id)
                     view.isActivated = isSelected(it.id)
+
+                    val eligible = ReactionPolicy.canReact(
+                        true, ReactionPolicy.candidateOf(it), System.currentTimeMillis()
+                    )
+                    if (ReactionBarTrigger.shouldShow(
+                            before, selectedCount, isSelected(it.id), prefs.reactionsEnabled.get(), eligible
+                        )) {
+                        val ownEmoji = it.emojiReactions
+                            .firstOrNull { reaction -> reaction.senderAddress == EmojiReaction.SELF_ADDRESS }
+                            ?.emoji
+                        reactionRequests.onNext(ReactionRequest(it.id, body, ownEmoji))
+                    }
                 }
                 true
             }
@@ -584,7 +614,7 @@ class MessagesAdapter @Inject constructor(
     }
 
     private fun showEmojiReactions(reactionsContainer: View, reactionTextView: TextView, message: Message) {
-        val reactions = message.emojiReactions
+        val reactions = message.emojiReactions.filter { ReactionSender.isDisplayed(it.senderAddress) }
         val hasReactions = reactions.isNotEmpty()
 
         if (hasReactions) {
@@ -598,10 +628,13 @@ class MessagesAdapter @Inject constructor(
                 "${uniqueEmojis.joinToString("")}\u00A0$totalCount"
             }
 
+            val previousText = shownChipText.put(message.id, reactionText)
             reactionTextView.text = reactionText
             reactionTextView.setOnClickListener { reactionClicks.onNext(message.id) }
             reactionsContainer.setVisible(true)
+            if (previousText != null && previousText != reactionText) reactionsContainer.morphIn(motionPolicy)
         } else {
+            shownChipText.remove(message.id)
             reactionsContainer.setVisible(false)
             reactionTextView.setOnClickListener(null)
         }

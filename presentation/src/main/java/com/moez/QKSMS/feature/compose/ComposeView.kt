@@ -26,6 +26,8 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.moez.QKSMS.common.QkMediaPlayer
 import dev.octoshrimpy.quik.common.base.QkView
 import dev.octoshrimpy.quik.common.widget.MicInputCloudView
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionTap
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.Recipient
 import io.reactivex.Observable
@@ -75,6 +77,8 @@ interface ComposeView : QkView<ComposeState> {
     val clearCurrentMessageIntent: Subject<Boolean>
     val messageLinkAskIntent: Observable<Uri>
     val reactionClickIntent: Subject<Long>
+    val reactionIntent: Subject<ReactionTap>
+    val reactionUndoIntent: Subject<Long>    // target message id
     val speechRecogniserIntent: Observable<*>
     val shadeIntent: Observable<Unit>
     val recordAudioStartStopRecording: Subject<Boolean>
@@ -110,6 +114,7 @@ interface ComposeView : QkView<ComposeState> {
     fun showDeleteDialog(messages: List<Long>)
     fun showClearCurrentMessageDialog()
     fun showReactionsDialog(reactions: List<String>)
+    fun showReactionFeedback(kind: ReactionFeedback.Kind, targetMessageId: Long, delayMs: Int)
     fun startSpeechRecognition()
     fun focusMessage()
 }

@@ -92,6 +92,11 @@ import dev.octoshrimpy.quik.feature.compose.editing.ChipsAdapter
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.contacts.ContactsActivity
 import dev.octoshrimpy.quik.model.Attachment
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionBar
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionPickerDialog
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionRequest
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionTap
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
@@ -121,6 +126,10 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     @Inject lateinit var viewModelFactory: ViewModelProvider.Factory
 
     private lateinit var binding: ComposeActivityBinding
+
+    private val reactionBar by lazy { ReactionBar(this, motionPolicy) }
+    private val reactionPicker by lazy { ReactionPickerDialog(this) }
+    private var reactionSnackbar: Snackbar? = null
 
     override val activityVisibleIntent: Subject<Boolean> = PublishSubject.create()
     override val chipsSelectedIntent: Subject<HashMap<String, String?>> = PublishSubject.create()
@@ -162,6 +171,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     override val clearCurrentMessageIntent: Subject<Boolean> = PublishSubject.create()
     override val messageLinkAskIntent: Subject<Uri> by lazy { messageAdapter.messageLinkClicks }
     override val reactionClickIntent: Subject<Long> by lazy { messageAdapter.reactionClicks }
+    override val reactionIntent: Subject<ReactionTap> = PublishSubject.create()
+    override val reactionUndoIntent: Subject<Long> = PublishSubject.create()
     override val speechRecogniserIntent by lazy { binding.speechToTextIcon.clicks() }
     override val shadeIntent by lazy { binding.shadeBackground.clicks() }
     override val recordAudioStartStopRecording: Subject<Boolean> = PublishSubject.create()
@@ -285,6 +296,16 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         // intercept back only while messages are selected (clears the selection); otherwise the system handles it
         backCallback = onBackPressedDispatcher.addCallback(this, false) { backPressedIntent.onNext(Unit) }
         viewModel.bindView(this)
+
+        messageAdapter.reactionRequests
+            .autoDisposable(scope())
+            .subscribe { showReactionBar(it) }
+
+        // the bar belongs to a single selected message
+        messageAdapter.selectionChanges
+            .filter { it.size != 1 }
+            .autoDisposable(scope())
+            .subscribe { reactionBar.dismiss() }
 
         // layout transitions only run while animations are on (in-app toggle and system scale)
         prefs.animations.asObservable()
@@ -547,6 +568,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
     override fun onPause() {
         super.onPause()
+        reactionBar.dismiss()
+        reactionPicker.dismiss()
         activityVisibleIntent.onNext(false)
     }
 
@@ -886,6 +909,45 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             }
             .setNegativeButton(R.string.button_cancel, null)
             .show()
+    }
+
+    private fun showReactionBar(request: ReactionRequest) {
+        val list = IntArray(2).also { binding.messageList.getLocationInWindow(it) }
+        reactionBar.show(
+            request.anchor,
+            minTop = list[1],
+            maxBottom = list[1] + binding.messageList.height,
+            ownEmoji = request.ownEmoji,
+            onPick = { emoji -> reactionIntent.onNext(ReactionTap(request.messageId, emoji)) },
+            onMore = {
+                reactionPicker.show(request.ownEmoji) { emoji ->
+                    reactionIntent.onNext(ReactionTap(request.messageId, emoji))
+                }
+            }
+        )
+    }
+
+    override fun showReactionFeedback(kind: ReactionFeedback.Kind, targetMessageId: Long, delayMs: Int) {
+        reactionSnackbar?.dismiss()
+        reactionSnackbar = null
+
+        when (kind) {
+            ReactionFeedback.Kind.NONE -> Unit
+            ReactionFeedback.Kind.UNDO_ADD, ReactionFeedback.Kind.UNDO_REMOVAL -> {
+                val text = getString(
+                    if (kind == ReactionFeedback.Kind.UNDO_ADD) R.string.comfy_reaction_sending
+                    else R.string.comfy_reaction_removing,
+                    delayMs / 1000
+                )
+                reactionSnackbar = Snackbar.make(binding.contentView, text, delayMs)
+                    .setAction(R.string.comfy_reaction_undo) { reactionUndoIntent.onNext(targetMessageId) }
+                    .setAnchorView(binding.messageBackground)
+                    .also { it.show() }
+            }
+            ReactionFeedback.Kind.TOAST_GROUP_OFF -> makeToast(R.string.comfy_reaction_group_off)
+            ReactionFeedback.Kind.TOAST_FAILED -> makeToast(R.string.comfy_reaction_failed)
+            ReactionFeedback.Kind.TOAST_TOO_LATE -> makeToast(R.string.comfy_reaction_too_late)
+        }
     }
 
     override fun showReactionsDialog(reactions: List<String>) {
