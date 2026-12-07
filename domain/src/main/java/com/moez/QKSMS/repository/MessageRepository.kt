@@ -89,6 +89,18 @@ interface MessageRepository {
         attachments: Collection<Attachment>, sendAsGroup: Boolean, delayMs: Int = 0
     ): Collection<Message>
 
+    /** One hidden reaction message to the thread's addresses (one SMS for 1 address, one group MMS for > 1; never
+     *  exploded), applied locally via applyOwnPending in the same transaction that hides it, then scheduled
+     *  (delayMs > 0) or sent. Empty on failure. Signature "", no accent stripping, no long-as-MMS. */
+    fun sendReaction(
+        subId: Int, addresses: Collection<String>, body: String, reaction: ParsedEmojiReaction,
+        targetMessageId: Long, delayMs: Int
+    ): Collection<Message>
+
+    /** Cancels R if it is still waiting on its undo delay; true if cancelled (nothing will be sent).
+     *  Caller holds ReactionLock. */
+    fun cancelPendingReaction(reactionMessageId: Long): Boolean
+
     fun sendMessage(message: Message): Collection<Message>
 
     fun sendMessage(messageId: Long): Collection<Message>

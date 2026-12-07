@@ -19,6 +19,8 @@
 package dev.octoshrimpy.quik.repository
 
 import dev.octoshrimpy.quik.model.Message
+import dev.octoshrimpy.quik.reaction.OwnReaction
+import dev.octoshrimpy.quik.reaction.ReactionLifecycle
 import io.realm.Realm
 
 data class ParsedEmojiReaction(val emoji: String, val originalMessage: String, val isRemoval: Boolean = false)
@@ -44,4 +46,17 @@ interface EmojiReactionRepository {
         realm: Realm,
         onProgress: (SyncRepository.SyncProgress) -> Unit
     )
+
+    /** Own state on the target (live SELF row first; else a shadow whose owner R is a pending removal).
+     *  Opens/refreshes/closes its own Realm; any thread. */
+    fun getOwnReaction(targetMessageId: Long): OwnReaction?
+
+    /** Inside the caller's transaction. Add: every SELF row on target -> shadowOf(R.id); then insert a new SELF row
+     *  into target.emojiReactions. Removal: every SELF row on target with sameEmoji(emoji) -> shadowOf(R.id).
+     *  Both: R.isEmojiReaction = true. */
+    fun applyOwnPending(reactionMessage: Message, reaction: ParsedEmojiReaction, target: Message, realm: Realm)
+
+    /** Inside the caller's transaction. SENT deletes the shadows of R; CANCELLED/FAILED delete every SELF row with
+     *  reactionMessageId == R, then set those shadows' sender back to SELF_ADDRESS. */
+    fun settleOwn(reactionMessageId: Long, settlement: ReactionLifecycle.Settlement, realm: Realm)
 }

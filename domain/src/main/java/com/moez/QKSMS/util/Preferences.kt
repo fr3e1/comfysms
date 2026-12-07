@@ -197,6 +197,7 @@ class Preferences @Inject constructor(
     val avatarsInList = rxPrefs.getBoolean("avatarsInList", true)
     val avatarShape = rxPrefs.getInteger("avatarShape", AVATAR_SHAPE_CIRCLE)
     val animations = rxPrefs.getBoolean("animations", true)
+    val reactionsEnabled = rxPrefs.getBoolean("reactionsEnabled", true)
 
     init {
         // Migrate from old night mode preference to new one, now that we support android Q night mode

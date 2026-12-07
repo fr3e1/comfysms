@@ -39,4 +39,9 @@ open class EmojiReaction : RealmObject() {
 
     /** Thread ID for easier querying */
     @Index var threadId: Long = 0
+
+    companion object {
+        /** Sender recorded for our own reactions (ADR-050) */
+        const val SELF_ADDRESS = "@self"
+    }
 }

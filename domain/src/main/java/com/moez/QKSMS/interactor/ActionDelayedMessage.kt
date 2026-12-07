@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import dev.octoshrimpy.quik.reaction.ReactionLock
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Flowable
@@ -38,28 +39,30 @@ class ActionDelayedMessage @Inject constructor(
 
     override fun buildObservable(params: Params): Flowable<*> =
         Flowable.just(params).doOnNext {
-            val updateConversations = mutableListOf<Long>()
+            synchronized(ReactionLock) {
+                val updateConversations = mutableListOf<Long>()
 
-            // cancel the timer before doing anything else
-            messageRepo.cancelDelayedSmsAlarm(params.messageId)
+                // cancel the timer before doing anything else
+                messageRepo.cancelDelayedSmsAlarm(params.messageId)
 
-            messageRepo.getUnmanagedMessage(params.messageId)?.let { message ->
-                when (params.action) {
-                    Action.Cancel -> {
-                        messageRepo.deleteMessages(listOf(message.id))
-                        updateConversations.add(message.threadId)
+                messageRepo.getUnmanagedMessage(params.messageId)?.let { message ->
+                    when (params.action) {
+                        Action.Cancel -> {
+                            messageRepo.deleteMessages(listOf(message.id))
+                            updateConversations.add(message.threadId)
+                        }
+
+                        Action.Send -> {
+                            messageRepo.markAsSendingNow(message.id)
+                            updateConversations.addAll(
+                                messageRepo.sendMessage(message).map { it.threadId }
+                            )
+                        }
                     }
 
-                    Action.Send -> {
-                        messageRepo.markAsSendingNow(message.id)
-                        updateConversations.addAll(
-                            messageRepo.sendMessage(message).map { it.threadId }
-                        )
-                    }
-                }
-
-                conversationRepo.updateConversations(updateConversations)
-            } ?:let { Timber.e("couldn't find message id ${params.messageId}") }
+                    conversationRepo.updateConversations(updateConversations)
+                } ?:let { Timber.e("couldn't find message id ${params.messageId}") }
+            }
         }
 
 }

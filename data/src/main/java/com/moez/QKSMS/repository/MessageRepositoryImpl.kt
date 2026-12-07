@@ -56,6 +56,8 @@ import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.model.Message.Companion.TYPE_MMS
 import dev.octoshrimpy.quik.model.Message.Companion.TYPE_SMS
 import dev.octoshrimpy.quik.model.MmsPart
+import dev.octoshrimpy.quik.reaction.ReactionLifecycle
+import dev.octoshrimpy.quik.reaction.ReactionText
 import dev.octoshrimpy.quik.receiver.MessageDeliveredReceiver
 import dev.octoshrimpy.quik.receiver.MessageSentReceiver
 import dev.octoshrimpy.quik.receiver.SendDelayedMessageReceiver
@@ -404,7 +406,7 @@ open class MessageRepositoryImpl @Inject constructor(
             }
             ?: 0
 
-    private fun syncProviderMessage(uri: Uri, sendAsGroup: Boolean): Message? {
+    private fun syncProviderMessage(uri: Uri, sendAsGroup: Boolean, hidden: Boolean = false): Message? {
         // if uri doesn't have valid type
         val type = when {
             uri.toString().contains(TYPE_MMS) -> TYPE_MMS
@@ -429,6 +431,7 @@ open class MessageRepositoryImpl @Inject constructor(
 
             cursorToMessage.map(Pair(cursor, CursorToMessage.MessageColumns(cursor))).apply {
                 this.sendAsGroup = sendAsGroup
+                isEmojiReaction = hidden
 
                 if (isMms()) {
                     parts = RealmList<MmsPart>().apply {
@@ -626,8 +629,7 @@ open class MessageRepositoryImpl @Inject constructor(
             }
 
             // create alarm that will trigger sending the message
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
-                .setWakeupAlarmWithPolicy(sendTime, getIntentForDelayedSms(message.id))
+            scheduleDelayedSms(message.id, sendTime)
 
             Timber.v("set ${delayMs}ms delay for message id ${message.id}")
 
@@ -636,6 +638,92 @@ open class MessageRepositoryImpl @Inject constructor(
 
         // send now (message will be exploded, as required, and all sent)
         return sendMessage(message)
+    }
+
+    private fun scheduleDelayedSms(messageId: Long, sendTime: Long) =
+        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+            .setWakeupAlarmWithPolicy(sendTime, getIntentForDelayedSms(messageId))
+
+    override fun sendReaction(
+        subId: Int, addresses: Collection<String>, body: String, reaction: ParsedEmojiReaction,
+        targetMessageId: Long, delayMs: Int
+    ): Collection<Message> {
+        val group = addresses.size > 1
+        val uri = QkTransaction.createMessage(
+            context, subId, body, "",
+            addresses.map(phoneNumberUtils::normalizeNumber).toTypedArray(),
+            mutableListOf(), group, false, false
+        )
+        if (uri == Uri.EMPTY) {
+            Timber.v("create os provider reaction message failed")
+            return listOf()
+        }
+
+        val message = syncProviderMessage(uri, group, hidden = true)
+        if (message == null) {
+            Timber.v("sync reaction message failed")
+            return listOf()
+        }
+
+        val sendTime = now() + delayMs
+        Realm.getDefaultInstance().use { realm ->
+            if (delayMs > 0) {
+                realm.executeTransaction {
+                    realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+                }
+            }
+
+            realm.executeTransaction {
+                val reactionMessage = realm.where(Message::class.java).equalTo("id", message.id).findFirst()
+                val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
+                when {
+                    reactionMessage == null -> Timber.e("reaction message id ${message.id} not found")
+                    target != null && target.threadId == reactionMessage.threadId ->
+                        reactions.applyOwnPending(reactionMessage, reaction, target, realm)
+                    else -> {
+                        reactionMessage.isEmojiReaction = true
+                        Timber.w("reaction target $targetMessageId not in thread ${reactionMessage.threadId}")
+                    }
+                }
+            }
+        }
+
+        if (delayMs > 0) {
+            scheduleDelayedSms(message.id, sendTime)
+            Timber.v("set ${delayMs}ms delay for reaction message id ${message.id}")
+            return listOf(message)
+        }
+
+        return sendMessage(message)
+    }
+
+    override fun cancelPendingReaction(reactionMessageId: Long): Boolean {
+        cancelDelayedSmsAlarm(reactionMessageId)
+
+        return Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+            val message = realm.where(Message::class.java).equalTo("id", reactionMessageId).findFirst()
+            if (message == null || !message.isMe() || !message.isSending() || message.date <= now())
+                return@use false
+            if (!isQueuedInProvider(message)) return@use false
+
+            realm.executeTransaction {
+                reactions.settleOwn(reactionMessageId, ReactionLifecycle.Settlement.CANCELLED, realm)
+            }
+            true
+        }.also { cancelled -> if (cancelled) deleteMessages(listOf(reactionMessageId)) }
+    }
+
+    /** True while the provider row is still in the outbox/queued box, so nothing has been handed to the radio. */
+    private fun isQueuedInProvider(message: Message): Boolean {
+        val column = if (message.isSms()) Sms.TYPE else Mms.MESSAGE_BOX
+        val box = tryOrNull(false) {
+            context.contentResolver.query(message.getUri(), arrayOf(column), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else null
+            }
+        } ?: return false
+        return if (message.isSms()) box == Sms.MESSAGE_TYPE_OUTBOX || box == Sms.MESSAGE_TYPE_QUEUED
+        else box == Mms.MESSAGE_BOX_OUTBOX
     }
 
     override fun sendMessage(message: Message): Collection<Message> {
@@ -846,11 +934,53 @@ open class MessageRepositoryImpl @Inject constructor(
                             null
                         )
                     }
+
+                    if (message.isMe()) settleSentReaction(realm, message)
                 }
         }
     }
 
-    override fun markFailed(messageId: Long, resultCode: Int) =
+    /** A sent hidden reaction drops its shadows; a visible marker-format message is a resent reaction, parsed again. */
+    private fun settleSentReaction(realm: Realm, message: Message) {
+        if (message.isEmojiReaction) {
+            realm.executeTransaction {
+                reactions.settleOwn(message.id, ReactionLifecycle.Settlement.SENT, realm)
+            }
+            return
+        }
+
+        val text = message.getText(false)
+        if (!ReactionText.isMarkerFormat(text)) return
+        val parsedReaction = reactions.parseEmojiReaction(text) ?: return
+        val targetMessage = reactions.findTargetMessage(
+            message.threadId, parsedReaction.originalMessage, realm, message.date
+        )
+        realm.executeTransaction {
+            reactions.saveEmojiReaction(message, parsedReaction, targetMessage, realm)
+        }
+    }
+
+    override fun markFailed(messageId: Long, resultCode: Int): Boolean {
+        val failed = markFailedInProvider(messageId, resultCode)
+        if (failed) settleFailedReaction(messageId)
+        return failed
+    }
+
+    /** A failed hidden reaction is shown as a normal failed bubble and its shadows are restored. */
+    private fun settleFailedReaction(messageId: Long) =
+        Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+            realm.where(Message::class.java).equalTo("id", messageId).findFirst()
+                ?.takeIf { it.isMe() && it.isEmojiReaction }
+                ?.let { message ->
+                    realm.executeTransaction {
+                        reactions.settleOwn(messageId, ReactionLifecycle.Settlement.FAILED, realm)
+                        message.isEmojiReaction = false
+                    }
+                }
+        }
+
+    private fun markFailedInProvider(messageId: Long, resultCode: Int): Boolean =
         Realm.getDefaultInstance().use { realm ->
             Timber.v("mark message id $messageId as failed. code $resultCode")
 
