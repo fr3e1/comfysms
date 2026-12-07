@@ -209,6 +209,7 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
         sendDelayDialog.adapter.selectedItem = state.sendDelayId
 
         binding.delivery.checkbox?.isChecked = state.deliveryEnabled
+        binding.reactions.checkbox?.isChecked = state.reactionsEnabled
 
         binding.unreadAtTop.checkbox?.isChecked = state.unreadAtTopEnabled
 

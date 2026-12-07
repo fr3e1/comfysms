@@ -92,6 +92,9 @@ class SettingsPresenter @Inject constructor(
         disposables += prefs.delivery.asObservable()
             .subscribe { enabled -> newState { copy(deliveryEnabled = enabled) } }
 
+        disposables += prefs.reactionsEnabled.asObservable()
+            .subscribe { enabled -> newState { copy(reactionsEnabled = enabled) } }
+
         disposables += prefs.unreadAtTop.asObservable()
             .subscribe { enabled -> newState { copy(unreadAtTopEnabled = enabled) } }
 
@@ -223,6 +226,8 @@ class SettingsPresenter @Inject constructor(
                         R.id.delayed -> view.showDelayDurationDialog()
 
                         R.id.delivery -> prefs.delivery.set(!prefs.delivery.get())
+
+                        R.id.reactions -> prefs.reactionsEnabled.set(!prefs.reactionsEnabled.get())
 
                         R.id.unreadAtTop -> prefs.unreadAtTop.set(!prefs.unreadAtTop.get())
 
