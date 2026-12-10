@@ -23,7 +23,12 @@ import dev.octoshrimpy.quik.model.EmojiReaction
 object ReactionSender {
     private const val SHADOW_PREFIX = EmojiReaction.SELF_ADDRESS + "~"
 
-    fun of(isMe: Boolean, address: String): String = if (isMe) EmojiReaction.SELF_ADDRESS else address
+    /** Our own messages map to SELF_ADDRESS. A remote address that starts with the reserved prefix can't pose as us. */
+    fun of(isMe: Boolean, address: String): String = when {
+        isMe -> EmojiReaction.SELF_ADDRESS
+        address.startsWith(EmojiReaction.SELF_ADDRESS) -> "#$address"
+        else -> address
+    }
 
     fun shadowOf(reactionMessageId: Long): String = SHADOW_PREFIX + reactionMessageId
 

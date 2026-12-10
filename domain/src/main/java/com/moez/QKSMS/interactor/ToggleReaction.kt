@@ -64,7 +64,7 @@ class ToggleReaction @Inject constructor(
 
         val recipients = conversationRepo.getConversation(params.threadId)
             ?.recipients?.map { it.address }.orEmpty()
-        val threadLastSubId = messageRepo.getMessagesSync(params.threadId).lastOrNull()?.subId ?: -1
+        val threadLastSubId = messageRepo.getLastMessageSubId(params.threadId)
         val resolved = ReactionSendParams.resolve(
             params.stateSubId, threadLastSubId, params.activeSubIds, recipients, params.groupSettingOn
         )

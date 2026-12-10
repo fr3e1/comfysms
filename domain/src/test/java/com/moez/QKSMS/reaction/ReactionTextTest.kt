@@ -32,13 +32,13 @@ class ReactionTextTest {
     private val thumbs = "👍"
 
     @Test fun addIsExact() {
-        val expected = " ​$thumbs​ to “ hello ” "
+        val expected = "\u200a\u200b$thumbs\u200b to “\u200ahello\u200a”\u200a"
         assertEquals(expected, ReactionText.build(thumbs, "hello"))
         assertEquals(expected, ReactionText.build(thumbs, "hello", isRemoval = false))
     }
 
     @Test fun removalIsExact() {
-        val expected = " Removed ‌$thumbs‌ from “ hello ” "
+        val expected = "\u200aRemoved \u200c$thumbs\u200c from “\u200ahello\u200a”\u200a"
         assertEquals(expected, ReactionText.build(thumbs, "hello", isRemoval = true))
     }
 
@@ -74,15 +74,15 @@ class ReactionTextTest {
 
     @Test fun sanitizeRemovesEveryClass() {
         val removedChars = listOf(
-            ' ', '​', '‌', '﻿', '￼', '\u007F',
-            '‪', '‫', '‬', '‭', '‮',
-            '⁦', '⁧', '⁨', '⁩', '\u0000', '\u0001', '\u001F', '\u0008', '\u000B', '\u000C'
+            '\u200a', '\u200b', '\u200c', '\ufeff', '\ufffc', '\u007F',
+            '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+            '\u2066', '\u2067', '\u2068', '\u2069', '\u0000', '\u0001', '\u001F', '\u0008', '\u000B', '\u000C'
         )
         removedChars.forEach { assertEquals("a${it}b", "ab", ReactionText.sanitizeQuote("a${it}b")) }
     }
 
     @Test fun sanitizeKeepsOthers() {
-        val kept = "a‍b‎с‏\t\n\r️ x"
+        val kept = "a\u200db\u200eс\u200f\t\n\r\ufe0f x"
         assertEquals(kept, ReactionText.sanitizeQuote(kept))
     }
 
@@ -110,7 +110,7 @@ class ReactionTextTest {
     }
 
     @Test fun zwjFamilyNotSplit() {
-        val family = "👨‍👩‍👧"
+        val family = "👨\u200d👩\u200d👧"
         val prefix = "a".repeat(97)
         val out = ReactionText.truncateQuote(prefix + family + "b".repeat(20))
         assertEquals(prefix + "…", out)
@@ -135,7 +135,7 @@ class ReactionTextTest {
     }
 
     @Test fun keycapNotSplit() {
-        val out = ReactionText.truncateQuote("a".repeat(98) + "1️⃣" + "b".repeat(20))
+        val out = ReactionText.truncateQuote("a".repeat(98) + "1\ufe0f\u20e3" + "b".repeat(20))
         assertEquals("a".repeat(98) + "…", out)
     }
 
@@ -151,13 +151,13 @@ class ReactionTextTest {
 
     @Test fun blankQuotesAreNull() {
         assertNull(ReactionText.quoteFor("  "))
-        assertNull(ReactionText.quoteFor("​"))
-        assertEquals("hi", ReactionText.quoteFor("h​i"))
+        assertNull(ReactionText.quoteFor("\u200b"))
+        assertEquals("hi", ReactionText.quoteFor("h\u200bi"))
     }
 
     @Test fun buildRejectsBadInput() {
         assertNull(ReactionText.build("A", "hello"))
-        assertNull(ReactionText.build("$thumbs​", "hello"))
+        assertNull(ReactionText.build("$thumbs\u200b", "hello"))
         assertNull(ReactionText.build(thumbs, "   "))
     }
 
@@ -174,24 +174,24 @@ class ReactionTextTest {
 
     @Test fun regexConstantsAreTheOriginalLiterals() {
         assertEquals(
-            "(?s)^ [^​ ]*​([^​]*)​[^​ ]* (.*) [^​ ]* \\Z",
+            "(?s)^\u200a[^\u200b\u200a]*\u200b([^\u200b]*)\u200b[^\u200b\u200a]*\u200a(.*)\u200a[^\u200b\u200a]*\u200a\\Z",
             ReactionText.GOOGLE_ADDED_REGEX
         )
         assertEquals(
-            "(?s)^ [^‌ ]*‌([^‌]*)‌[^‌ ]* (.*) [^‌ ]* \\Z",
+            "(?s)^\u200a[^\u200c\u200a]*\u200c([^\u200c]*)\u200c[^\u200c\u200a]*\u200a(.*)\u200a[^\u200c\u200a]*\u200a\\Z",
             ReactionText.GOOGLE_REMOVED_REGEX
         )
     }
 
     @Test fun sameEmoji() {
-        assertTrue(ReactionText.sameEmoji("❤", "❤️"))
+        assertTrue(ReactionText.sameEmoji("❤", "❤\ufe0f"))
         assertTrue(ReactionText.sameEmoji("👍🏽", thumbs))
         assertFalse(ReactionText.sameEmoji(thumbs, "👎"))
     }
 
     @Test fun matchesQuote() {
         assertTrue(ReactionText.matchesQuote("hello", "hello"))
-        assertTrue(ReactionText.matchesQuote("he​llo", "hello"))
+        assertTrue(ReactionText.matchesQuote("he\u200bllo", "hello"))
         val target = "w".repeat(150)
         assertTrue(ReactionText.matchesQuote(target, ReactionText.quoteFor(target)!!))
         assertTrue(ReactionText.matchesQuote("Hmm…", "Hmm…"))

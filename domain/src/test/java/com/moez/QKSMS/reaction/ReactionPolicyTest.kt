@@ -45,5 +45,5 @@ class ReactionPolicyTest {
     @Test fun incomingFutureDateAllowed() = assertTrue(can(ok.copy(dateMs = now + 5_000)))
     @Test fun reactionLooking() =
         assertFalse(can(ok.copy(text = ReactionText.build("👍", "hi")!!)))
-    @Test fun textless() = assertFalse(can(ok.copy(text = " ​")))
+    @Test fun textless() = assertFalse(can(ok.copy(text = " \u200b")))
 }

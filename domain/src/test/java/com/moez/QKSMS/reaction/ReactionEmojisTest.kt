@@ -33,7 +33,7 @@ class ReactionEmojisTest {
 
     @Test fun quickOrder() {
         assertEquals(
-            listOf("👍", "❤️", "😂", "😮", "😢", "🙏"),
+            listOf("👍", "❤\ufe0f", "😂", "😮", "😢", "🙏"),
             ReactionEmojis.QUICK
         )
     }
@@ -41,9 +41,9 @@ class ReactionEmojisTest {
     @Test fun entriesAreSimple() {
         ReactionEmojis.ALL.forEach { e ->
             assertTrue(e, e.length <= 2)
-            assertFalse(e, e.contains('‍'))
-            assertFalse(e, e.contains(' ') || e.contains('​') || e.contains('‌'))
-            assertFalse(e, e.contains('⃣'))
+            assertFalse(e, e.contains('\u200d'))
+            assertFalse(e, e.contains('\u200a') || e.contains('\u200b') || e.contains('\u200c'))
+            assertFalse(e, e.contains('\u20e3'))
             assertFalse(e, e.codePoints().anyMatch { it in 0x1F3FB..0x1F3FF })
         }
     }
