@@ -42,6 +42,17 @@ hardening. A fork of [QUIK](https://github.com/octoshrimpy/quik), itself a conti
   </tr>
 </table>
 
+## Reactions
+
+- **React:** long-press a message and tap an emoji. Tap the same emoji again to remove it, or another emoji to change it.
+  Sends wait 3, 5 or 10 seconds, and **Undo** cancels them until then.
+- **Format:** a reaction is sent as an SMS text in Google Messages' own format (`👍 to “hello”`), 1–2 SMS per reaction.
+  Google Messages shows these as reactions. Other apps and iPhones see the text.
+- **Groups:** a reaction to a group message needs **Send as group message** turned on, or it is refused.
+- **Setting:** **Message reactions** (on by default) turns reactions off. **Sync messages** re-parses all reactions, which
+  also fixes older reactions you sent that show under a contact's name.
+- **Google Messages:** shows SMS reactions for the USA, France, Canada and Australia, for text messages only.
+
 ## Build
 
 Needs JDK 17 and the Android SDK (platform `android-36.1`, build-tools `36.1.0`). The Gradle wrapper is included.
