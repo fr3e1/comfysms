@@ -697,22 +697,41 @@ open class MessageRepositoryImpl @Inject constructor(
         return sendMessage(message)
     }
 
-    override fun cancelPendingReaction(reactionMessageId: Long): Boolean {
-        cancelDelayedSmsAlarm(reactionMessageId)
-
-        return Realm.getDefaultInstance().use { realm ->
+    // ADR-061: the guards run first, so a refused cancel leaves the alarm armed. The alarm is cancelled only once
+    // the cancel is certain, and it is re-armed if settling or deleting then fails. The caller holds ReactionLock,
+    // as does ActionDelayedMessage, so the alarm can't fire between the guards and the cancel.
+    override fun cancelPendingReaction(reactionMessageId: Long): Boolean =
+        Realm.getDefaultInstance().use { realm ->
             realm.refresh()
             val message = realm.where(Message::class.java).equalTo("id", reactionMessageId).findFirst()
             if (message == null || !message.isMe() || !message.isSending() || message.date <= now())
                 return@use false
             if (!isQueuedInProvider(message)) return@use false
 
-            realm.executeTransaction {
-                reactions.settleOwn(reactionMessageId, ReactionLifecycle.Settlement.CANCELLED, realm)
+            val sendTime = maxOf(message.date, now())
+            cancelDelayedSmsAlarm(reactionMessageId)
+            try {
+                realm.executeTransaction {
+                    reactions.settleOwn(reactionMessageId, ReactionLifecycle.Settlement.CANCELLED, realm)
+                }
+                deleteMessages(listOf(reactionMessageId))
+                true
+            } catch (e: Exception) {
+                Timber.e(e, "cancel of reaction message id $reactionMessageId failed, re-arming its alarm")
+                scheduleDelayedSms(reactionMessageId, sendTime)
+                false
             }
-            true
-        }.also { cancelled -> if (cancelled) deleteMessages(listOf(reactionMessageId)) }
-    }
+        }
+
+    override fun getLastMessageSubId(threadId: Long): Int =
+        Realm.getDefaultInstance().use { realm ->
+            realm.where(Message::class.java)
+                .equalTo("threadId", threadId)
+                .equalTo("isEmojiReaction", false)
+                .sort("date", Sort.DESCENDING)
+                .findFirst()
+                ?.subId ?: -1
+        }
 
     /** True while the provider row is still in the outbox/queued box, so nothing has been handed to the radio. */
     private fun isQueuedInProvider(message: Message): Boolean {

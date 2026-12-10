@@ -20,7 +20,7 @@ package dev.octoshrimpy.quik.reaction
 
 /** The emoji a reaction may carry: the quick bar and the "more" grid (ADR-053). */
 object ReactionEmojis {
-    val QUICK: List<String> = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+    val QUICK: List<String> = listOf("👍", "❤\ufe0f", "😂", "😮", "😢", "🙏")
 
     val MORE: List<String> = listOf(
         "😀", "😁", "😅", "🤣", "😊", "😇", "🥰",
@@ -28,8 +28,8 @@ object ReactionEmojis {
         "😬", "😴", "😷", "🤯", "🥳", "😎", "🤓",
         "😕", "😟", "😭", "😱", "😡", "🤬", "💀",
         "💩", "🤡", "👏", "🙌", "💪", "🤝", "👌",
-        "✌️", "🔥", "✨", "🎉", "💯", "💔", "⭐",
-        "👎", "‼️", "❓", "👀", "🤷", "😏", "😳",
+        "✌\ufe0f", "🔥", "✨", "🎉", "💯", "💔", "⭐",
+        "👎", "‼\ufe0f", "❓", "👀", "🤷", "😏", "😳",
     )
 
     val ALL: List<String> = QUICK + MORE

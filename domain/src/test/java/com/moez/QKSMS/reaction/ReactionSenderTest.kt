@@ -30,6 +30,14 @@ class ReactionSenderTest {
         assertEquals("+15551234", ReactionSender.of(false, "+15551234"))
     }
 
+    @Test fun incomingAddressCannotPoseAsSelf() {
+        assertEquals("#@self", ReactionSender.of(false, "@self"))
+        assertEquals("#@self~7", ReactionSender.of(false, "@self~7"))
+        assertTrue(ReactionSender.isDisplayed(ReactionSender.of(false, "@self~7")))
+        assertEquals(null, ReactionSender.shadowOwner(ReactionSender.of(false, "@self~7")))
+        assertEquals("@self", ReactionSender.of(true, "@self~7"))
+    }
+
     @Test fun shadowRoundTrip() {
         val s = ReactionSender.shadowOf(42)
         assertEquals("@self~42", s)

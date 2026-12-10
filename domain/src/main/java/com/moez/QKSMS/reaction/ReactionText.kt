@@ -20,9 +20,9 @@ package dev.octoshrimpy.quik.reaction
 
 /** Wire format of a reaction sent as plain text, in Google Messages' own SMS format (ADR-049). */
 object ReactionText {
-    const val HAIR_SPACE = ' '
-    const val ZWSP = '​'            // brackets the emoji in an add
-    const val ZWNJ = '‌'            // brackets the emoji in a removal
+    const val HAIR_SPACE = '\u200a'
+    const val ZWSP = '\u200b'            // brackets the emoji in an add
+    const val ZWNJ = '\u200c'            // brackets the emoji in a removal
     const val OPEN_QUOTE = '“'
     const val CLOSE_QUOTE = '”'
     const val ELLIPSIS = '…'
@@ -31,15 +31,15 @@ object ReactionText {
 
     // Moved VERBATIM (same Kotlin string literal, with \u escapes) from EmojiReactionRepositoryImpl at 0a9c9eb8.
     const val GOOGLE_ADDED_REGEX =
-        "(?s)^ [^​ ]*​([^​]*)​[^​ ]* (.*) [^​ ]* \\Z"
+        "(?s)^\u200a[^\u200b\u200a]*\u200b([^\u200b]*)\u200b[^\u200b\u200a]*\u200a(.*)\u200a[^\u200b\u200a]*\u200a\\Z"
     const val GOOGLE_REMOVED_REGEX =
-        "(?s)^ [^‌ ]*‌([^‌]*)‌[^‌ ]* (.*) [^‌ ]* \\Z"
+        "(?s)^\u200a[^\u200c\u200a]*\u200c([^\u200c]*)\u200c[^\u200c\u200a]*\u200a(.*)\u200a[^\u200c\u200a]*\u200a\\Z"
 
     private val addedRegex = Regex(GOOGLE_ADDED_REGEX)
     private val removedRegex = Regex(GOOGLE_REMOVED_REGEX)
 
-    private const val ZWJ = '‍'
-    private const val KEYCAP = '⃣'
+    private const val ZWJ = '\u200d'
+    private const val KEYCAP = '\u20e3'
     private const val SKIN_FIRST = 0x1F3FB
     private const val SKIN_LAST = 0x1F3FF
     private const val TAG_FIRST = 0xE0020
@@ -48,9 +48,9 @@ object ReactionText {
     private const val RI_LAST = 0x1F1FF
 
     private fun isRemovedFromQuote(c: Char): Boolean = when {
-        c == HAIR_SPACE || c == ZWSP || c == ZWNJ || c == '﻿' || c == '￼' || c == '\u007F' -> true
-        c in '‪'..'‮' -> true
-        c in '⁦'..'⁩' -> true
+        c == HAIR_SPACE || c == ZWSP || c == ZWNJ || c == '\ufeff' || c == '\ufffc' || c == '\u007F' -> true
+        c in '\u202a'..'\u202e' -> true
+        c in '\u2066'..'\u2069' -> true
         c < ' ' -> c != '\t' && c != '\n' && c != '\r'
         else -> false
     }
@@ -63,7 +63,7 @@ object ReactionText {
         val c = s[i]
         if (Character.isLowSurrogate(c)) return false
         if (c == ZWJ || s[i - 1] == ZWJ) return false
-        if (c in '︀'..'️' || c == KEYCAP) return false
+        if (c in '\ufe00'..'\ufe0f' || c == KEYCAP) return false
         val cp = Character.codePointAt(s, i)
         when (Character.getType(cp).toByte()) {
             Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> return false

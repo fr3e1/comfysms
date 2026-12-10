@@ -44,6 +44,9 @@ interface MessageRepository {
 
     fun getMessagesSync(threadId: Long, query: String = ""): RealmResults<Message>
 
+    /** subId of the thread's newest visible message, or -1. Opens and closes its own Realm. */
+    fun getLastMessageSubId(threadId: Long): Int
+
     fun getMessage(messageId: Long): Message?
 
     fun getUnmanagedMessage(messageId: Long): Message?

@@ -87,11 +87,11 @@ class EmojiReactionRepositoryImpl @Inject constructor(
     ) {
         // iOS tapbacks (important to add these before generic emoji patterns as the regexes may overlap)
         listOf(
-            Triple("❤️", strings.iosHeartAdded, strings.iosHeartRemoved),
+            Triple("❤\ufe0f", strings.iosHeartAdded, strings.iosHeartRemoved),
             Triple("👍", strings.iosLikeAdded, strings.iosLikeRemoved),
             Triple("👎", strings.iosDislikeAdded, strings.iosDislikeRemoved),
             Triple("😂", strings.iosLaughAdded, strings.iosLaughRemoved),
-            Triple("‼️", strings.iosExclamationAdded, strings.iosExclamationRemoved),
+            Triple("‼\ufe0f", strings.iosExclamationAdded, strings.iosExclamationRemoved),
             Triple("❓", strings.iosQuestionMarkAdded, strings.iosQuestionMarkRemoved)
         ).forEach { (emoji, added, removed) ->
             added?.takeIf { it.isNotBlank() }
@@ -288,6 +288,14 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             return
         }
 
+        // a re-parse of our own pending reaction must not add a second row (duplicate texts resolve elsewhere)
+        if (reactionMessage.isMe() && reactionMessage.isEmojiReaction &&
+            realm.where(EmojiReaction::class.java)
+                .equalTo("reactionMessageId", reactionMessage.id)
+                .equalTo("senderAddress", EmojiReaction.SELF_ADDRESS)
+                .count() > 0
+        ) return
+
         val reaction = EmojiReaction().apply {
             id = keyManager.newId()
             reactionMessageId = reactionMessage.id
@@ -391,8 +399,11 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         settlement: ReactionLifecycle.Settlement,
         realm: Realm,
     ) {
+        val threadId = realm.where(Message::class.java).equalTo("id", reactionMessageId).findFirst()?.threadId
+            ?: return
         val shadows = realm.where(EmojiReaction::class.java)
             .equalTo("senderAddress", ReactionSender.shadowOf(reactionMessageId))
+            .equalTo("threadId", threadId)
             .findAll()
             .toList()
         if (!ReactionLifecycle.restoresShadows(settlement)) {

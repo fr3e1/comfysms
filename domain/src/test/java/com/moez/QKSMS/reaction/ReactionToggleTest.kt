@@ -28,7 +28,7 @@ class ReactionToggleTest {
     private val now = 1_000L
     private val up = "👍"
     private val down = "👎"
-    private val heart = "❤️"
+    private val heart = "❤\ufe0f"
     private val heartPlain = "❤"
 
     private fun own(
