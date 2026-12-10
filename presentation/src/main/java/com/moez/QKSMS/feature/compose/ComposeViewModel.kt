@@ -65,6 +65,7 @@ import dev.octoshrimpy.quik.interactor.SaveImage
 import dev.octoshrimpy.quik.interactor.SendNewMessage
 import dev.octoshrimpy.quik.interactor.ToggleReaction
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
+import dev.octoshrimpy.quik.feature.compose.reaction.ReactionGuard
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionSendTiming
 import dev.octoshrimpy.quik.model.EmojiReaction
 import dev.octoshrimpy.quik.reaction.ReactionOutcome
@@ -146,6 +147,9 @@ class ComposeViewModel @Inject constructor(
         threadId = threadId,
         query = query)
 ) {
+    private class ReactionResult(val messageId: Long, val outcome: ReactionOutcome, val clearSelection: Boolean)
+
+    private val reactionResults: Subject<ReactionResult> = PublishSubject.create()
     private val chipsReducer: Subject<(List<Recipient>) -> List<Recipient>> = PublishSubject.create()
     private val conversation: Subject<Conversation> = BehaviorSubject.create()
     private val messages: Subject<List<Message>> = BehaviorSubject.create()
@@ -802,59 +806,70 @@ class ComposeViewModel @Inject constructor(
             .autoDisposable(view.scope())
             .subscribe { reactions -> view.showReactionsDialog(reactions) }
 
-        // Send, change or remove a reaction; the decision is made in ToggleReaction
+        // Send, change or remove a reaction; the decision is made in ToggleReaction. The toggle runs on a
+        // worker that outlives the view (a rotation must not interrupt it); the result comes back via reactionResults
         view.reactionIntent
-            .observeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .filter {
+                when {
+                    !permissionManager.isDefaultSms() -> false.also { view.requestDefaultSms() }
+                    !permissionManager.hasSendSms() -> false.also { view.requestSmsPermission() }
+                    else -> true
+                }
+            }
             .withLatestFrom(state, conversation) { tap, state, conversation -> Triple(tap, state, conversation) }
-            .mapNotNull { (tap, state, conversation) ->
-                if (!permissionManager.isDefaultSms()) {
-                    view.requestDefaultSms()
-                    return@mapNotNull null
-                }
-
-                if (!permissionManager.hasSendSms()) {
-                    view.requestSmsPermission()
-                    return@mapNotNull null
-                }
-
+            .autoDisposable(view.scope())
+            .subscribe({ (tap, state, conversation) ->
                 val delay = ReactionSendTiming.delayMs(
                     prefs.sendDelay.get(),
                     AlarmPolicy.choose(Build.VERSION.SDK_INT, permissionManager.hasExactAlarms())
                 )
+                val conversationId = conversation.id
+                val stateSubId = state.subscription?.subscriptionId
+                val sendAsGroup = state.sendAsGroup
 
-                val outcome = toggleReaction.run(
-                    ToggleReaction.Params(
-                        conversation.id,
-                        tap.messageId,
-                        tap.emoji,
-                        state.subscription?.subscriptionId,
-                        subscriptionManager.activeSubscriptionInfoList.map { it.subscriptionId },
-                        state.sendAsGroup,
-                        delay
-                    )
-                )
-                tap.messageId to outcome
-            }
-            .observeOn(AndroidSchedulers.mainThread())
-            .autoDisposable(view.scope())
-            .subscribe { (messageId, outcome) ->
-                view.clearSelection()
-                view.showReactionFeedback(
-                    ReactionFeedback.of(outcome), messageId, (outcome as? ReactionOutcome.Sent)?.delayMs ?: 0
-                )
-            }
+                Schedulers.io().scheduleDirect {
+                    val outcome = ReactionGuard.run {
+                        toggleReaction.run(
+                            ToggleReaction.Params(
+                                conversationId,
+                                tap.messageId,
+                                tap.emoji,
+                                stateSubId,
+                                subscriptionManager.activeSubscriptionInfoList?.map { it.subscriptionId }
+                                    ?: emptyList(),
+                                sendAsGroup,
+                                delay
+                            )
+                        )
+                    }
+                    reactionResults.onNext(ReactionResult(tap.messageId, outcome, true))
+                }
+            }, { Timber.w("reaction intent failed") })
 
-        // Undo a pending reaction
+        // Undo a pending reaction (same: not tied to the view's lifetime)
         view.reactionUndoIntent
-            .observeOn(Schedulers.io())
-            .map { messageId ->
-                messageId to cancelPendingReaction.run(CancelPendingReaction.Params(messageId))
-            }
+            .autoDisposable(view.scope())
+            .subscribe({ messageId ->
+                Schedulers.io().scheduleDirect {
+                    val outcome = ReactionGuard.run {
+                        cancelPendingReaction.run(CancelPendingReaction.Params(messageId))
+                    }
+                    reactionResults.onNext(ReactionResult(messageId, outcome, false))
+                }
+            }, { Timber.w("reaction undo failed") })
+
+        reactionResults
             .observeOn(AndroidSchedulers.mainThread())
             .autoDisposable(view.scope())
-            .subscribe { (messageId, outcome) ->
-                view.showReactionFeedback(ReactionFeedback.of(outcome), messageId, 0)
-            }
+            .subscribe({ result ->
+                if (result.clearSelection) view.clearSelection()
+                view.showReactionFeedback(
+                    ReactionFeedback.of(result.outcome),
+                    result.messageId,
+                    (result.outcome as? ReactionOutcome.Sent)?.delayMs ?: 0
+                )
+            }, { Timber.w("reaction feedback failed") })
 
         // Set the current conversation
         Observables
