@@ -34,6 +34,7 @@ import com.google.android.exoplayer2.upstream.DefaultDataSourceFactory
 import com.google.android.exoplayer2.util.Util
 import com.google.android.mms.ContentType
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.GlideFailureListener
 import dev.octoshrimpy.quik.common.base.QkRealmAdapter
 import dev.octoshrimpy.quik.common.base.QkViewHolder
 import dev.octoshrimpy.quik.databinding.GalleryImagePageBinding
@@ -85,6 +86,8 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
                         setFloat(binding.image.attacher, 3f)
                     }
                 }
+                // PhotoView consumes its own touches, so the page's click listener doesn't see them
+                binding.image.setOnClickListener(clicks::onNext)
                 binding.root
             }
 
@@ -105,11 +108,13 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
                     ContentType.IMAGE_GIF -> GlideApp.with(context)
                             .asGif()
                             .load(part.getUri())
+                            .listener(GlideFailureListener(binding.error))
                             .into(binding.image)
 
                     else -> GlideApp.with(context)
                             .asBitmap()
                             .load(part.getUri())
+                            .listener(GlideFailureListener(binding.error))
                             .into(binding.image)
                 }
             }
