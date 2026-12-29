@@ -69,14 +69,14 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
 
     fun retry(contentId: Long, subId: Int) {
         val row = rowOrForget(contentId) ?: return
-        if (stateOf(row) == State.FAILED) start(contentId, subId, 1)
+        if (stateOf(row) == State.FAILED) start(contentId, subId, 1, shown = true)
     }
 
     fun onWatchdog(contentId: Long, subId: Int, attempt: Int, stage: Int) {
         val row = rowOrForget(contentId) ?: return
         val downloading = stateOf(row) == State.DOWNLOADING
         when {
-            stage == STAGE_RETRY -> start(contentId, subId, attempt + 1)
+            stage == STAGE_RETRY -> start(contentId, subId, attempt + 1, shown = true)
             stage == STAGE_SURFACE && downloading -> {
                 bestEffort("surface") { effects.surface(contentId) }
                 effects.schedule(contentId, subId, attempt, STAGE_TIMEOUT, TIMEOUT_DELAY_MS)
@@ -130,9 +130,11 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
         effects.removePlaceholder(contentId)
     }
 
-    private fun start(contentId: Long, subId: Int, attempt: Int) {
+    /** [shown]: a failed placeholder is already on screen, so it must say "downloading" at once. */
+    private fun start(contentId: Long, subId: Int, attempt: Int, shown: Boolean = false) {
         val row = rowOrForget(contentId) ?: return
         effects.setStatus(contentId, MmsDownloadPolicy.STATUS_DOWNLOADING)
+        if (shown) bestEffort("surface") { effects.surface(contentId) }
         effects.schedule(contentId, subId, attempt, STAGE_SURFACE, SURFACE_DELAY_MS)
         try {
             effects.requestDownload(contentId, subId, attempt, row.location)

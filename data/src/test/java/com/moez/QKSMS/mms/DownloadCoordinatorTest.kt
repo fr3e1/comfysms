@@ -127,6 +127,16 @@ class DownloadCoordinatorTest {
         assertEquals(listOf(1, 2), fake.downloads)
     }
 
+    @Test fun aRetryShowsDownloadingAtOnceButANewMessageStaysQuiet() {
+        coordinator.onNotification(1, 0)
+        assertEquals(0, fake.surfaced)
+        coordinator.onDownloadFailed(1, 0, 1, Outcome.TRANSIENT)
+        assertEquals(1, fake.surfaced)
+        coordinator.retry(1, 0)
+        assertEquals(2, fake.surfaced)
+        assertEquals(MmsDownloadPolicy.STATUS_DOWNLOADING, status)
+    }
+
     @Test fun surfaceFailureDoesNotStopRetries() {
         fake.surfaceError = IllegalStateException()
         coordinator.onNotification(1, 0)
