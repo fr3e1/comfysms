@@ -121,7 +121,7 @@ object MediaTypes {
      * MIME type from the extension of the last path segment; null when absent or unknown.
      */
     fun fromFileName(name: String?): String? {
-        val segment = name?.split(Regex("[/\\\\]")).lastOrNull() ?: return null
+        val segment = name?.split(Regex("[/\\\\]"))?.lastOrNull() ?: return null
         val dotIndex = segment.lastIndexOf('.')
         if (dotIndex < 0 || dotIndex == segment.lastIndex) return null
         val ext = segment.substring(dotIndex + 1).lowercase(Locale.ROOT)
@@ -198,7 +198,7 @@ object MediaTypes {
      * A safe `base.ext` from `name`, deduplicated case-insensitively against `usedBaseNames`.
      */
     fun uniqueFileName(name: String?, mimeType: String, usedBaseNames: Set<String>): String {
-        val segment = name?.split(Regex("[/\\\\]")).lastOrNull() ?: ""
+        val segment = name?.split(Regex("[/\\\\]"))?.lastOrNull() ?: ""
         var baseRaw = segment
         var originalExt: String? = null
         val dotIndex = segment.lastIndexOf('.')

@@ -26,7 +26,7 @@ import org.junit.Test
 
 class MediaTypesTest {
 
-    private fun bytes(vararg values: Int): ByteArray = values.map { it.toByte() }.toTypedArray()
+    private fun bytes(vararg values: Int): ByteArray = values.map { it.toByte() }.toByteArray()
 
     @Test
     fun octetStreamConstant() { assertEquals("application/octet-stream", MediaTypes.OCTET_STREAM) }
