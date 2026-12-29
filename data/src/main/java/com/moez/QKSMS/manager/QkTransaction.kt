@@ -34,6 +34,10 @@
  */
 package com.moez.QKSMS.manager
 
+import dev.octoshrimpy.quik.util.tryOrNull
+import dev.octoshrimpy.quik.media.MmsSendError
+import dev.octoshrimpy.quik.media.MmsLimits
+import android.os.Build
 import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -53,10 +57,8 @@ import com.android.mms.util.RateController
 import com.google.android.mms.ContentType
 import com.google.android.mms.InvalidHeaderValueException
 import com.google.android.mms.MMSPart
-import com.google.android.mms.MmsException
 import com.google.android.mms.pdu_alt.CharacterSets
 import com.google.android.mms.pdu_alt.EncodedStringValue
-import com.google.android.mms.pdu_alt.GenericPdu
 import com.google.android.mms.pdu_alt.PduBody
 import com.google.android.mms.pdu_alt.PduComposer
 import com.google.android.mms.pdu_alt.PduHeaders
@@ -73,7 +75,6 @@ import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.util.Calendar
 import java.util.UUID
 
@@ -132,19 +133,31 @@ object QkTransaction {
         return createSmsMessage(context, subscriptionId, text, toAddresses)
     }
 
+    /**
+     * The messages to hand over for [messageUri]: the message itself, or one stored copy per recipient.
+     * All or nothing: when a copy can't be created, those already made are deleted and the result is empty.
+     */
     fun explodeMessage(context: Context, messageUri: Uri, asGroup: Boolean): Collection<Uri> {
         Timber.v("exploding message uri $messageUri")
 
         if (asGroup)
             return listOf(messageUri)
 
-        return if (messageUri.toString().startsWith(Telephony.Mms.CONTENT_URI.toString()))
-            explodeMmsMessage(context, messageUri)
-            else explodeSmsMessage(context, messageUri)
+        val made = mutableListOf<Uri>()
+        return try {
+            if (messageUri.toString().startsWith(Telephony.Mms.CONTENT_URI.toString()))
+                explodeMmsMessage(context, messageUri, made)
+            else explodeSmsMessage(context, messageUri, made)
+        } catch (e: Exception) {
+            Timber.e(e, "explode failed for uri $messageUri")
+            made.forEach { tryOrNull(true) { context.contentResolver.delete(it, null, null) } }
+            emptyList()
+        }
     }
 
+    /** Returns 0 when the message was handed to the system, else an [MmsSendError] code. */
     fun sendMessage(context: Context, messageUri: Uri, sentIntent: Intent, deliveryIntent: Intent?
-    ): Boolean {
+    ): Int {
         Timber.v("sending message uri $messageUri")
 
         return if (messageUri.toString().startsWith(Telephony.Mms.CONTENT_URI.toString()))
@@ -233,57 +246,59 @@ object QkTransaction {
         return messageUri
     }
 
-    private fun explodeSmsMessage(context: Context, messageUri: Uri): Collection<Uri> {
-        val retVal: MutableCollection<Uri> = ArrayList()
-
+    private fun explodeSmsMessage(
+        context: Context, messageUri: Uri, made: MutableList<Uri>
+    ): Collection<Uri> {
         var threadId: Long = -1
         var subscriptionId = -1
         var body = ""
 
         // get pertinent message values of source message
-        context.contentResolver.query(
-            messageUri,
-            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.SUBSCRIPTION_ID, Telephony.Sms.BODY),
-            null, null, null
-        )
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    threadId = cursor.getInt(0).toLong()
-                    subscriptionId = cursor.getInt(1)
-                    body = cursor.getString(2)
-                } else {
-                    Timber.e("provider db query returned no rows")
-                    return retVal
-                }
-            }
-            ?: let {
-                Timber.e("provider db query failed")
-                return retVal
+        checkNotNull(
+            context.contentResolver.query(
+                messageUri,
+                arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.SUBSCRIPTION_ID, Telephony.Sms.BODY),
+                null, null, null
+            )
+        ) { "provider db query failed" }
+            .use { cursor ->
+                check(cursor.moveToFirst()) { "provider db query returned no rows" }
+                threadId = cursor.getInt(0).toLong()
+                subscriptionId = cursor.getInt(1)
+                body = cursor.getString(2)
             }
 
         // get thread recipients
         val addresses = getProviderRecipients(context, threadId)
+        check(addresses.isNotEmpty()) { "no recipients for thread $threadId" }
 
-        // if zero (!) or one recipient in thread, return original message only
-        if (addresses.size <= 1) {
-            retVal.add(messageUri)
-            return retVal
-        }
+        if (addresses.size == 1)
+            return listOf(messageUri)
 
         // create individual messages
-        for (address in addresses)
-            retVal.add(createSmsMessage(context, subscriptionId, body, arrayOf(address)))
+        for (address in addresses) {
+            val uri = createSmsMessage(context, subscriptionId, body, arrayOf(address))
+            check(uri != Uri.EMPTY) { "unable to create a copy" }
+            made.add(uri)
+        }
 
-        return retVal
+        return made
     }
 
     private fun sendSmsMessage(
         context: Context, messageUri: Uri, sentIntent: Intent, deliveryIntent: Intent?
-    ): Boolean {
-        if (messageUri === Uri.EMPTY) {
-            Timber.e("can't send sms. message uri is empty")
-            return false
-        }
+    ): Int = try {
+        handOverSms(context, messageUri, sentIntent, deliveryIntent)
+        0
+    } catch (e: Exception) {
+        Timber.e(e, "send sms exception")
+        MmsSendError.CODE_BUILD_FAILED
+    }
+
+    private fun handOverSms(
+        context: Context, messageUri: Uri, sentIntent: Intent, deliveryIntent: Intent?
+    ) {
+        check(messageUri != Uri.EMPTY) { "message uri is empty" }
 
         var id = -1
         var subscriptionId = -1
@@ -291,30 +306,24 @@ object QkTransaction {
         var address = ""
 
         // get message values from provider db
-        context.contentResolver.query(
-            messageUri,
-            arrayOf(
-                Telephony.Sms._ID,
-                Telephony.Sms.SUBSCRIPTION_ID,
-                Telephony.Sms.ADDRESS,
-                Telephony.Sms.BODY
-            ),
-            null, null, null
-        )
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    id = cursor.getInt(0)
-                    subscriptionId = cursor.getInt(1)
-                    address = cursor.getString(2)
-                    body = cursor.getString(3)
-                } else {
-                    Timber.e("sms provider db query returned no rows")
-                    return false
-                }
-            }
-            ?: let {
-                Timber.e("sms provider db query failed")
-                return false
+        checkNotNull(
+            context.contentResolver.query(
+                messageUri,
+                arrayOf(
+                    Telephony.Sms._ID,
+                    Telephony.Sms.SUBSCRIPTION_ID,
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY
+                ),
+                null, null, null
+            )
+        ) { "sms provider db query failed" }
+            .use { cursor ->
+                check(cursor.moveToFirst()) { "sms provider db query returned no rows" }
+                id = cursor.getInt(0)
+                subscriptionId = cursor.getInt(1)
+                address = cursor.getString(2)
+                body = cursor.getString(3)
             }
 
         val sPI = ArrayList<PendingIntent>()
@@ -344,15 +353,9 @@ object QkTransaction {
         }
 
         Timber.v("send sms message uri $messageUri")
-        try {
-            smsManager.sendMultipartTextMessage(
-                address, null, parts, sPI, dPI.ifEmpty { null }
-            )
-        } catch (e: Exception) {
-            Timber.e(e, "send sms exception")
-        }
-
-        return true
+        smsManager.sendMultipartTextMessage(
+            address, null, parts, sPI, dPI.ifEmpty { null }
+        )
     }
 
     private fun createMmsMessage(
@@ -380,55 +383,42 @@ object QkTransaction {
         return Uri.EMPTY
     }
 
-    private fun explodeMmsMessage(context: Context, messageUri: Uri): Collection<Uri> {
-        val retVal: MutableCollection<Uri> = ArrayList()
-
+    private fun explodeMmsMessage(
+        context: Context, messageUri: Uri, made: MutableList<Uri>
+    ): Collection<Uri> {
         Timber.v("explode mms message $messageUri")
 
         // load message from provider db as a generic pdu
-        val pdu: GenericPdu
-        try {
-            pdu = PduPersister.getPduPersister(context).load(messageUri)
-        } catch (e: MmsException) {
-            Timber.e(e, "load pdu from provider failed")
-            return retVal
-        }
+        val sendReq = PduPersister.getPduPersister(context).load(messageUri) as SendReq
 
         // get recipient addresses from pdu
-        val sendReq = pdu as SendReq
-        val encodedTos = sendReq.to
+        val encodedTos = checkNotNull(sendReq.to) { "no recipients" }
+        check(encodedTos.isNotEmpty()) { "no recipients" }
 
         // if one recipient in thread, return original message only
         if (encodedTos.size == 1) {
             Timber.v("single recipient thread")
-            retVal.add(messageUri)
-            return retVal
+            return listOf(messageUri)
         }
 
         // get subscription id from provider
-        val subscriptionId = context.contentResolver.query(
-            messageUri,
-            arrayOf(Telephony.Mms.SUBSCRIPTION_ID),
-            null, null, null
-        )
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getInt(0)
-                } else {
-                    Timber.e("sub id provider db query returned no rows")
-                    return retVal
-                }
-            }
-            ?: let {
-                Timber.e("sub id provider db query failed")
-                return retVal
+        val subscriptionId = checkNotNull(
+            context.contentResolver.query(
+                messageUri,
+                arrayOf(Telephony.Mms.SUBSCRIPTION_ID),
+                null, null, null
+            )
+        ) { "sub id provider db query failed" }
+            .use { cursor ->
+                check(cursor.moveToFirst()) { "sub id provider db query returned no rows" }
+                cursor.getInt(0)
             }
 
         // create individual messages
         for (encodedTo in encodedTos) {
-            try {
-                sendReq.to = arrayOf(encodedTo)
-                retVal.add(
+            sendReq.to = arrayOf(encodedTo)
+            made.add(
+                checkNotNull(
                     PduPersister.getPduPersister(context).persist(
                         sendReq,
                         Telephony.Mms.Outbox.CONTENT_URI,
@@ -437,18 +427,29 @@ object QkTransaction {
                         null,
                         subscriptionId
                     )
-                )
-            } catch (e: Exception) {
-                Timber.e(e, "failed creating provider mms message")
-            }
+                ) { "unable to create a copy" }
+            )
         }
 
-        return retVal
+        return made
     }
 
-    private fun sendMmsMessage(context: Context, messageUri: Uri, sentIntent: Intent): Boolean {
+    /** The carrier's MMS size limit for [subscriptionId], or 0 when unknown. */
+    private fun carrierMaxBytes(subscriptionId: Int): Int = try {
+        SmsManagerFactory.createSmsManager(subscriptionId).carrierConfigValues
+            ?.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE) ?: 0
+    } catch (e: Exception) {
+        Timber.w(e, "carrier config unavailable")
+        0
+    }
+
+    private fun sendMmsMessage(context: Context, messageUri: Uri, sentIntent: Intent): Int {
+        var sendFile: File? = null
         try {
             Timber.v("send mms message uri $messageUri")
+
+            // the PendingIntent below is mutable, so it must name its receiver
+            requireNotNull(sentIntent.component) { "sent intent is not explicit" }
 
             // update message status to outbox in provider
             if (SqliteWrapper.update(
@@ -465,75 +466,72 @@ object QkTransaction {
             var id = -1
             var subscriptionId = -1
 
-            context.contentResolver.query(
-                messageUri,
-                arrayOf(Telephony.Mms._ID, Telephony.Mms.SUBSCRIPTION_ID),
-                null, null, null
-            )
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        id = cursor.getInt(0)
-                        subscriptionId = cursor.getInt(1)
-                    } else {
-                        Timber.e("sub id provider db query returned no rows")
-                        Utils.getDefaultSubscriptionId()
-                    }
-                }
-                ?: let {
-                    Timber.e("sub id provider db query failed")
-                    Utils.getDefaultSubscriptionId()
+            checkNotNull(
+                context.contentResolver.query(
+                    messageUri,
+                    arrayOf(Telephony.Mms._ID, Telephony.Mms.SUBSCRIPTION_ID),
+                    null, null, null
+                )
+            ) { "sub id provider db query failed" }
+                .use { cursor ->
+                    check(cursor.moveToFirst()) { "sub id provider db query returned no rows" }
+                    id = cursor.getInt(0)
+                    subscriptionId = cursor.getInt(1)
                 }
 
             // load message from provider db as a generic pdu
-            val sendPdu = try {
-                PduPersister.getPduPersister(context).load(messageUri)
-            } catch (e: MmsException) {
-                Timber.e(e, "pdu from provider db failed")
-                return false
+            val sendPdu = PduPersister.getPduPersister(context).load(messageUri)
+            val pdu = checkNotNull(PduComposer(context, sendPdu).make()) { "pdu not composed" }
+            if (pdu.size > MmsLimits.HARD_CAP_BYTES) {
+                Timber.w("pdu of ${pdu.size} bytes is over the hard cap")
+                return MmsSendError.CODE_TOO_LARGE
             }
 
             val fileName = "send." + UUID.randomUUID() + ".dat"
             val mSendFile = File(context.cacheDir, fileName)
+            sendFile = mSendFile
 
             Timber.v("using file name $fileName") // log-ok: random send.<uuid>.dat cache file, no content
 
-            val contentUri = try {
-                FileOutputStream(mSendFile).use {
-                    it.write(PduComposer(context, sendPdu).make())
-                }
-                (Uri.Builder())
-                    .authority(context.packageName + ".MmsFileProvider")
-                    .path(fileName)
-                    .scheme(ContentResolver.SCHEME_CONTENT)
-                    .build()
-            } catch (e: IOException) {
-                Timber.e(e, "error writing send file")
-                return false
-            }
+            FileOutputStream(mSendFile).use { it.write(pdu) }
+            val contentUri = (Uri.Builder())
+                .authority(context.packageName + ".MmsFileProvider")
+                .path(fileName)
+                .scheme(ContentResolver.SCHEME_CONTENT)
+                .build()
 
-            // build intent to send when message sent
+            // build intent to send when message sent. Mutable so the system can add EXTRA_MMS_DATA,
+            // which tells whether the MMSC accepted the message
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
                 id,
                 sentIntent
                     .setData(messageUri)
                     .putExtra(MmsSentReceiver.EXTRA_FILE_PATH, mSendFile.path),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
             )
+
+            val overrides = Bundle().apply {
+                putBoolean(SmsManager.MMS_CONFIG_GROUP_MMS_ENABLED, true)
+                MmsLimits.overrideBytes(pdu.size, carrierMaxBytes(subscriptionId))
+                    ?.let { putInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, it) }
+            }
 
             SmsManagerFactory.createSmsManager(subscriptionId).sendMultimediaMessage(
                 context,
                 contentUri,
                 null,
-                Bundle().apply { putBoolean(SmsManager.MMS_CONFIG_GROUP_MMS_ENABLED, true) },
+                overrides,
                 pendingIntent
             )
         } catch (e: Exception) {
             Timber.e(e, "failed sending mms")
-            return false
+            sendFile?.delete()
+            return MmsSendError.CODE_BUILD_FAILED
         }
 
-        return true
+        return 0
     }
 
     private fun buildPdu(
