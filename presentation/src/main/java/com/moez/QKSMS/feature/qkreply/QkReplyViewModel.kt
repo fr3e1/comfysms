@@ -19,12 +19,14 @@
 package dev.octoshrimpy.quik.feature.qkreply
 
 import android.telephony.SmsMessage
+import android.content.Context
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkViewModel
+import dev.octoshrimpy.quik.common.util.extensions.makeToast
 import dev.octoshrimpy.quik.compat.SubscriptionManagerCompat
 import dev.octoshrimpy.quik.extensions.asObservable
 import dev.octoshrimpy.quik.extensions.mapNotNull
@@ -55,7 +57,8 @@ class QkReplyViewModel @Inject constructor(
     private val navigator: Navigator,
     private val externalNavigator: ExternalNavigator,
     private val sendNewMessage: SendNewMessage,
-    private val subscriptionManager: SubscriptionManagerCompat
+    private val subscriptionManager: SubscriptionManagerCompat,
+    private val context: Context
 ) : QkViewModel<QkReplyView, QkReplyState>(QkReplyState(threadId = threadId)) {
 
     private val conversation by lazy {
@@ -69,9 +72,13 @@ class QkReplyViewModel @Inject constructor(
     private val messages: Subject<RealmResults<Message>> =
             BehaviorSubject.createDefault(messageRepo.getUnreadMessages(threadId))
 
+    // the send is deliberately not disposed with the popup: closing it must not interrupt storing
+    private var sending = false
+    private var cleared = false
+    private var text = ""
+
     init {
         disposables += markRead
-        disposables += sendNewMessage
 
         // When the set of messages changes, update the state
         // If we're ever showing an empty set of messages, then it's time to shut down to activity
@@ -167,7 +174,8 @@ class QkReplyViewModel @Inject constructor(
         // Enable the send button when there is text input into the new message body or there's
         // an attachment, disable otherwise
         view.textChangedIntent
-                .map { text -> text.isNotBlank() }
+                .doOnNext { text = it.toString() }
+                .map { text -> text.isNotBlank() && !sending }
                 .autoDisposable(view.scope())
                 .subscribe { canSend -> newState { copy(canSend = canSend) } }
 
@@ -212,22 +220,46 @@ class QkReplyViewModel @Inject constructor(
                 .autoDisposable(view.scope())
                 .subscribe()
 
-        // Send a message when the send button is clicked, and disable editing mode if it's enabled
+        // Send a message when the send button is clicked; the text stays until it is stored
         view.sendIntent
-                .withLatestFrom(view.textChangedIntent) { _, body -> body }
-                .map { body -> body.toString() }
-                .withLatestFrom(state, conversation) { body, state, conversation ->
-                    sendNewMessage.execute(SendNewMessage.Params(
-                        state.subscription?.subscriptionId ?: -1, 0,
-                        conversation.recipients.map { it.address }, body, conversation.sendAsGroup
-                    ))
-                    view.setDraft("")
-                }
-                .doOnNext {
-                    markRead.execute(listOf(threadId)) { newState { copy(hasError = true) } }
+                .withLatestFrom(state, conversation) { _, state, conversation ->
+                    if (sending) return@withLatestFrom
+                    val body = text
+                    setSending(true)
+                    sendNewMessage.executeWithResult(
+                        SendNewMessage.Params(
+                            state.subscription?.subscriptionId ?: -1, 0,
+                            conversation.recipients.map { it.address }, body, conversation.sendAsGroup
+                        ),
+                        { onSent(view, body) },
+                        {
+                            setSending(false)
+                            context.makeToast(R.string.comfy_media_not_created_title)
+                        }
+                    )
                 }
                 .autoDisposable(view.scope())
                 .subscribe()
+    }
+
+    private fun setSending(value: Boolean) {
+        sending = value
+        newState { copy(canSend = text.isNotBlank() && !value) }
+    }
+
+    private fun onSent(view: QkReplyView, body: String) {
+        // keep whatever was typed after Send was pressed
+        val rest = text.removePrefix(body)
+        setSending(false)
+        Schedulers.io().scheduleDirect { conversationRepo.saveDraft(threadId, rest) }
+        if (cleared) return
+        view.setDraft(rest)
+        markRead.execute(listOf(threadId)) { newState { copy(hasError = true) } }
+    }
+
+    override fun onCleared() {
+        cleared = true
+        super.onCleared()
     }
 
 }

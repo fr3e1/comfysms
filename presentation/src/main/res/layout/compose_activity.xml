@@ -81,7 +81,7 @@
         android:layout_marginBottom="12dp"
         android:paddingTop="8dp"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-        app:layout_constraintBottom_toTopOf="@id/messageBackground"
+        app:layout_constraintBottom_toTopOf="@id/preparingBar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/sendAsGroupBackground"
@@ -175,6 +175,16 @@
         android:layout_height="8dp"
         android:background="@drawable/ab_shadow"
         app:layout_constraintTop_toBottomOf="@id/sendAsGroupBackground" />
+
+    <include
+        android:id="@+id/preparingBar"
+        layout="@layout/compose_preparing_bar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/messageBackground"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <androidx.constraintlayout.widget.Group
         android:id="@+id/composeBar"

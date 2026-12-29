@@ -65,6 +65,7 @@ import dev.octoshrimpy.quik.extensions.isText
 import dev.octoshrimpy.quik.extensions.joinTo
 import dev.octoshrimpy.quik.extensions.truncateWithEllipses
 import dev.octoshrimpy.quik.feature.compose.BubbleUtils.canGroup
+import dev.octoshrimpy.quik.feature.compose.media.MediaText
 import dev.octoshrimpy.quik.feature.chatbackground.BubblePair
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
@@ -77,6 +78,8 @@ import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.databinding.MessageListItemInBinding
 import dev.octoshrimpy.quik.databinding.MessageListItemOutBinding
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
+import dev.octoshrimpy.quik.media.MmsSendError
 import dev.octoshrimpy.quik.reaction.ReactionPolicy
 import dev.octoshrimpy.quik.reaction.ReactionSender
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
@@ -113,6 +116,8 @@ class MessagesAdapter @Inject constructor(
     companion object {
         private const val VIEW_TYPE_MESSAGE_IN = 0
         private const val VIEW_TYPE_MESSAGE_OUT = 1
+        // incoming layout; its own type so its body listeners never reach a recycled ordinary bubble
+        private const val VIEW_TYPE_MESSAGE_DOWNLOAD = 2
 
         private const val MAX_MESSAGE_DISPLAY_LENGTH = 5000
     }
@@ -123,6 +128,7 @@ class MessagesAdapter @Inject constructor(
     val cancelSendingClicks: Subject<Long> = PublishSubject.create()
     val sendNowClicks: Subject<Long> = PublishSubject.create()
     val resendClicks: Subject<Long> = PublishSubject.create()
+    val downloadRetryClicks: Subject<Long> = PublishSubject.create()
     val partContextMenuRegistrar: Subject<View> = PublishSubject.create()
     val reactionClicks: Subject<Long> = PublishSubject.create()
     val reactionRequests: Subject<ReactionRequest> = PublishSubject.create()
@@ -582,7 +588,23 @@ class MessagesAdapter @Inject constructor(
 
         showEmojiReactions(reactions, reactionText, message)
 
+        bindDownloadState(holder.itemView, body, parts, message)
+
         bindAppearAnimation(holder.itemView, message, position)
+    }
+
+    /** A received MMS without content: the bubble says where the download stands; failed ones retry on tap. */
+    private fun bindDownloadState(item: View, body: TextView, parts: View, message: Message) {
+        val state = message.mediaDownloadState()
+        val text = MediaText.download(state) ?: return
+
+        parts.visibility = View.GONE
+        body.setText(text)
+        body.visibility = View.VISIBLE
+        body.setOnClickListener {
+            if (state == MmsDownloadPolicy.State.FAILED && selectedCount == 0) downloadRetryClicks.onNext(message.id)
+            else item.performClick()
+        }
     }
 
     /**
@@ -661,7 +683,7 @@ class MessagesAdapter @Inject constructor(
                     R.string.message_status_delivered,
                     dateFormatter.getTimestamp(message.dateSent)
                 )
-                message.isFailedMessage() -> context.getString(R.string.message_status_failed)
+                message.isFailedMessage() -> failedStatus(message)
                 bodyTextTruncated -> context.getString(R.string.message_body_too_long_to_display)
                 (!message.isMe() && (conversation?.recipients?.size ?: 0) > 1) ->
                     // incoming group message
@@ -694,12 +716,20 @@ class MessagesAdapter @Inject constructor(
         }
     }
 
+    private fun failedStatus(message: Message): String {
+        val reason = if (message.isMms())
+            MediaText.sendError(MmsSendError.kindOf(true, message.errorCode)) else null
+        return if (reason == null) context.getString(R.string.message_status_failed)
+        else context.getString(R.string.comfy_send_error_retry_suffix, context.getString(reason))
+    }
+
     override fun getItemId(position: Int): Long {
         return getItem(position)?.id ?: -1
     }
 
     override fun getItemViewType(position: Int): Int {
         val message = getItem(position) ?: return -1
+        if (message.mediaDownloadState() != MmsDownloadPolicy.State.NONE) return VIEW_TYPE_MESSAGE_DOWNLOAD
         return when (message.isMe()) {
             true -> VIEW_TYPE_MESSAGE_OUT
             false -> VIEW_TYPE_MESSAGE_IN
