@@ -27,4 +27,19 @@ object ReactionLifecycle {
         hasTarget || (isMe && isMarkerFormat)
 
     fun restoresShadows(s: Settlement): Boolean = s != Settlement.SENT
+
+    /**
+     * True for an own reaction message not confirmed sent and not applied by the send path: a row left behind by
+     * a failed send, or one a resync found still in the outbox. It gets no chip until it is sent.
+     */
+    fun awaitsSend(isMe: Boolean, isSending: Boolean, isApplied: Boolean): Boolean = isMe && isSending && !isApplied
+
+    /** The result of [block]; null when it throws, after [discard] has removed what was created for it. */
+    inline fun <T> orDiscard(discard: (Exception) -> Unit, block: () -> T): T? =
+        try {
+            block()
+        } catch (e: Exception) {
+            discard(e)
+            null
+        }
 }

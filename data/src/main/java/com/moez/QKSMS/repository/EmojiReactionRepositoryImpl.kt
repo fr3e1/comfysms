@@ -20,7 +20,6 @@ package dev.octoshrimpy.quik.repository
 
 import android.content.Context
 import com.squareup.moshi.Moshi
-import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.model.EmojiReaction
 import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.reaction.OwnReaction
@@ -35,7 +34,6 @@ import javax.inject.Inject
 
 class EmojiReactionRepositoryImpl @Inject constructor(
     private val context: Context,
-    private val keyManager: KeyManager,
     private val moshi: Moshi,
 ) : EmojiReactionRepository {
     companion object {
@@ -283,6 +281,11 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         // a failed own row stays a visible failed bubble with no chip
         if (!ReactionLifecycle.parseAllowed(reactionMessage.isMe(), reactionMessage.isFailedMessage())) return
 
+        if (ReactionLifecycle.awaitsSend(
+                reactionMessage.isMe(), reactionMessage.isSending(), isApplied(reactionMessage.id, realm)
+            )
+        ) return
+
         if (parsedReaction.isRemoval) {
             removeEmojiReaction(reactionMessage, parsedReaction, targetMessage, realm)
             return
@@ -297,7 +300,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         ) return
 
         val reaction = EmojiReaction().apply {
-            id = keyManager.newId()
+            id = nextId(realm)
             reactionMessageId = reactionMessage.id
             senderAddress = ReactionSender.of(reactionMessage.isMe(), reactionMessage.address)
             emoji = parsedReaction.emoji
@@ -323,6 +326,23 @@ class EmojiReactionRepositoryImpl @Inject constructor(
             Timber.w("No target message, cannot save emoji reaction from message ${reactionMessage.id}")
         }
     }
+
+    /**
+     * The next free reaction id. Message ids are a separate key space, so it comes from the stored reactions; call it
+     * inside the write transaction that inserts the row, which Realm serialises across threads.
+     */
+    private fun nextId(realm: Realm): Long =
+        (realm.where(EmojiReaction::class.java).max("id")?.toLong() ?: 0L) + 1
+
+    /** True when a stored row (our own, or a shadow) records what reaction message [reactionMessageId] did. */
+    private fun isApplied(reactionMessageId: Long, realm: Realm): Boolean =
+        realm.where(EmojiReaction::class.java)
+            .equalTo("reactionMessageId", reactionMessageId)
+            .equalTo("senderAddress", EmojiReaction.SELF_ADDRESS)
+            .count() > 0 ||
+            realm.where(EmojiReaction::class.java)
+                .equalTo("senderAddress", ReactionSender.shadowOf(reactionMessageId))
+                .count() > 0
 
     override fun getOwnReaction(targetMessageId: Long): OwnReaction? =
         Realm.getDefaultInstance().use { realm ->
@@ -382,7 +402,7 @@ class EmojiReactionRepositoryImpl @Inject constructor(
         } else {
             own.forEach { it.senderAddress = shadowSender }
             val row = EmojiReaction().apply {
-                id = keyManager.newId()
+                id = nextId(realm)
                 reactionMessageId = reactionMessage.id
                 senderAddress = EmojiReaction.SELF_ADDRESS
                 emoji = reaction.emoji

@@ -586,34 +586,20 @@ open class MessageRepositoryImpl @Inject constructor(
             return listOf()
         }
 
-        val message = syncProviderMessage(uri, group, hidden = true)
-        if (message == null) {
-            Timber.v("sync reaction message failed")
-            return listOf()
-        }
-
+        // until the message is handed on, any failure removes it again; a rolled back transaction keeps the shadows
         val sendTime = now() + delayMs
-        Realm.getDefaultInstance().use { realm ->
-            if (delayMs > 0) {
-                realm.executeTransaction {
-                    realm.copyToRealmOrUpdate(message.apply { date = sendTime })
-                }
+        var stored: Message? = null
+        val message = ReactionLifecycle.orDiscard(
+            discard = { e ->
+                Timber.e(e, "reaction message not created, removing it")
+                discardReaction(uri, stored?.id)
             }
-
-            realm.executeTransaction {
-                val reactionMessage = realm.where(Message::class.java).equalTo("id", message.id).findFirst()
-                val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
-                when {
-                    reactionMessage == null -> Timber.e("reaction message id ${message.id} not found")
-                    target != null && target.threadId == reactionMessage.threadId ->
-                        reactions.applyOwnPending(reactionMessage, reaction, target, realm)
-                    else -> {
-                        reactionMessage.isEmojiReaction = true
-                        Timber.w("reaction target $targetMessageId not in thread ${reactionMessage.threadId}")
-                    }
-                }
-            }
-        }
+        ) {
+            val message = checkNotNull(syncProviderMessage(uri, group, hidden = true)) { "sync failed" }
+            stored = message
+            applyReaction(message, reaction, targetMessageId, sendTime.takeIf { delayMs > 0 })
+            message
+        } ?: return listOf()
 
         if (delayMs > 0) {
             queueDelayed(message.id, sendTime, delayMs)
@@ -622,6 +608,36 @@ open class MessageRepositoryImpl @Inject constructor(
         }
 
         return sendMessage(message)
+    }
+
+    private fun applyReaction(
+        message: Message, reaction: ParsedEmojiReaction, targetMessageId: Long, sendTime: Long?
+    ) = Realm.getDefaultInstance().use { realm ->
+        if (sendTime != null) {
+            realm.executeTransaction {
+                realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+            }
+        }
+
+        realm.executeTransaction {
+            val reactionMessage = realm.where(Message::class.java).equalTo("id", message.id).findFirst()
+            val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
+            when {
+                reactionMessage == null -> Timber.e("reaction message id ${message.id} not found")
+                target != null && target.threadId == reactionMessage.threadId ->
+                    reactions.applyOwnPending(reactionMessage, reaction, target, realm)
+                else -> {
+                    reactionMessage.isEmojiReaction = true
+                    Timber.w("reaction target $targetMessageId not in thread ${reactionMessage.threadId}")
+                }
+            }
+        }
+    }
+
+    /** Removes a reaction message that will never be sent, so that a resync can't bring it back. */
+    private fun discardReaction(uri: Uri, messageId: Long?) {
+        messageId?.let { id -> tryOrNull(true) { deleteMessages(listOf(id)) } }
+        tryOrNull(true) { context.contentResolver.delete(uri, null, null) }
     }
 
     // ADR-061: the guards run first, so a refused cancel leaves the alarm armed. The alarm is cancelled only once
