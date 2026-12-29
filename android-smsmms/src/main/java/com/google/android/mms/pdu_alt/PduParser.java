@@ -55,6 +55,12 @@ public class PduParser {
     private static final int THE_FIRST_PART = 0;
     private static final int THE_LAST_PART = 1;
 
+    /** How deep multipart.alternative parts may nest; real messages use one level. */
+    private static final int MAX_MULTIPART_DEPTH = 8;
+
+    /** Far above any real message; each part costs a provider insert. */
+    private static final int MAX_PARTS = 500;
+
     /**
      * The pdu data.
      */
@@ -119,6 +125,16 @@ public class PduParser {
      *         null if parsing error happened or mandatory fields are not set.
      */
     public GenericPdu parse(){
+        try {
+            return parsePdu();
+        } catch (Throwable t) {
+            // The data comes from the network: nothing it holds may take the caller down.
+            Timber.e("unparseable PDU: %s", t.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private GenericPdu parsePdu() {
         if (mPduDataStream == null) {
             return null;
         }
@@ -849,19 +865,26 @@ public class PduParser {
      * @return parts in PduBody structure
      */
     protected PduBody parseParts(ByteArrayInputStream pduDataStream) {
+        return parseParts(pduDataStream, 0);
+    }
+
+    private PduBody parseParts(ByteArrayInputStream pduDataStream, int depth) {
         if (pduDataStream == null) {
             return null;
         }
 
         int count = parseUnsignedInt(pduDataStream); // get the number of parts
         PduBody body = new PduBody();
+        if (count > MAX_PARTS) {
+            return null;
+        }
 
         for (int i = 0 ; i < count ; i++) {
             int headerLength = parseUnsignedInt(pduDataStream);
             int dataLength = parseUnsignedInt(pduDataStream);
             PduPart part = new PduPart();
             int startPos = pduDataStream.available();
-            if (startPos <= 0) {
+            if (startPos <= 0 || headerLength < 0 || headerLength > startPos || dataLength < 0) {
                 // Invalid part.
                 return null;
             }
@@ -912,13 +935,22 @@ public class PduParser {
             }
 
             /* get part's data */
+            if (dataLength > pduDataStream.available()) {
+                return null;
+            }
             if (dataLength > 0) {
                 byte[] partData = new byte[dataLength];
                 String partContentType = new String(part.getContentType());
                 pduDataStream.read(partData, 0, dataLength);
                 if (partContentType.equalsIgnoreCase(ContentType.MULTIPART_ALTERNATIVE)) {
                     // parse "multipart/vnd.wap.multipart.alternative".
-                    PduBody childBody = parseParts(new ByteArrayInputStream(partData));
+                    if (depth >= MAX_MULTIPART_DEPTH) {
+                        return null;
+                    }
+                    PduBody childBody = parseParts(new ByteArrayInputStream(partData), depth + 1);
+                    if (childBody == null || childBody.getPartsNum() == 0) {
+                        return null;
+                    }
                     // take the first part of children.
                     part = childBody.getPart(0);
                 } else {
@@ -1022,13 +1054,19 @@ public class PduParser {
         assert(-1 != temp);
         int first = temp & 0xFF;
 
+        int length;
         if (first <= SHORT_LENGTH_MAX) {
-            return first;
+            length = first;
         } else if (first == LENGTH_QUOTE) {
-            return parseUnsignedInt(pduDataStream);
+            length = parseUnsignedInt(pduDataStream);
+        } else {
+            throw new RuntimeException ("Value length > LENGTH_QUOTE!");
         }
 
-        throw new RuntimeException ("Value length > LENGTH_QUOTE!");
+        if (length < 0 || length > pduDataStream.available()) {
+            throw new RuntimeException("Value length exceeds the data");
+        }
+        return length;
     }
 
     /**
@@ -1336,6 +1374,9 @@ public class PduParser {
      */
     protected static int skipWapValue(ByteArrayInputStream pduDataStream, int length) {
         assert(null != pduDataStream);
+        if (length < 0 || length > pduDataStream.available()) {
+            return -1;
+        }
         byte[] area = new byte[length];
         int readLen = pduDataStream.read(area, 0, length);
         if (readLen < length) { //The actually read length is lower than the length
@@ -1517,6 +1558,7 @@ public class PduParser {
                     }
                 if (-1 == skipWapValue(pduDataStream, lastLen)) {
                     Log.e(LOG_TAG, "Corrupt Content-Type");
+                    return; // nothing can be consumed any more: looping would never end
                 } else {
                     lastLen = 0;
                 }

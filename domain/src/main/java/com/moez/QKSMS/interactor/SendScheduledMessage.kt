@@ -18,44 +18,109 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import timber.log.Timber
+import java.io.File
+import io.reactivex.schedulers.Schedulers
+import io.reactivex.Single
+import dev.octoshrimpy.quik.util.tryOrNull
+import dev.octoshrimpy.quik.util.FileUtils
+import dev.octoshrimpy.quik.util.ScheduledSendState
+import dev.octoshrimpy.quik.model.ScheduledMessage
+import dev.octoshrimpy.quik.manager.NotificationManager
 import android.content.Context
 import android.net.Uri
-import dev.octoshrimpy.quik.compat.TelephonyCompat
-import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
 import io.reactivex.Flowable
-import io.reactivex.rxkotlin.toFlowable
-import io.realm.RealmList
 import javax.inject.Inject
 
 class SendScheduledMessage @Inject constructor(
     private val context: Context,
     private val scheduledMessageRepo: ScheduledMessageRepository,
-    private val deleteScheduledMessagesInteractor: DeleteScheduledMessages,
-    private val sendNewMessage: SendNewMessage
+    private val sendNewMessage: SendNewMessage,
+    private val notificationManager: NotificationManager
 ) : Interactor<Long>() {
 
-    override fun buildObservable(params: Long): Flowable<*> {
-        return Flowable.just(params)
-            .mapNotNull(scheduledMessageRepo::claimScheduledMessage) // claim first: a second sender finds nothing
-            .flatMap { message ->
-                if (message.sendAsGroup) {
-                    listOf(message)
-                } else {
-                    message.recipients.map { recipient -> message.copy(recipients = RealmList(recipient)) }
-                }.toFlowable()
-            }
-            .map { message ->
-                val threadId = TelephonyCompat.getOrCreateThreadId(context, message.recipients)
-                val attachments = message.attachments.mapNotNull(Uri::parse).map { Attachment(context, it) }
-                SendNewMessage.Params(
-                    message.subId, threadId, message.recipients, message.body,
-                    message.sendAsGroup, attachments
+    companion object {
+        /** Sends to each target in turn, one failure not stopping the others, and emits the recipients that failed. */
+        fun sendEach(
+            targets: List<List<String>>,
+            send: (List<String>) -> Flowable<*>,
+            onSent: (List<String>) -> Unit = {}
+        ): Single<List<String>> =
+            Flowable.fromIterable(targets)
+                .concatMap { target ->
+                    Flowable.defer { send(target) }
+                        .subscribeOn(Schedulers.io()) // preparing media must never run on the main thread
+                        .ignoreElements()
+                        .observeOn(Schedulers.io())
+                        .doOnComplete { tryOrNull(true) { onSent(target) } }
+                        .toSingleDefault(emptyList<String>())
+                        .onErrorReturn { error ->
+                            Timber.w(error)
+                            target
+                        }
+                        .toFlowable()
+                }
+                .toList()
+                .map { it.flatten() }
+    }
+
+    private val state get() = ScheduledSendState(scheduledMessageRepo, context.filesDir)
+
+    /**
+     * For automatic senders: true when [id] must wait for the user. Reports a send that was cut short, once.
+     */
+    fun holdBack(id: Long): Boolean {
+        val held = state.holdBack(id)
+        if (held == ScheduledSendState.Held.INTERRUPTED)
+            tryOrNull(true) { notificationManager.notifyScheduledFailed(id) }
+        return held != ScheduledSendState.Held.NO
+    }
+
+    /** Sends now, held or not: callers that act without the user check [holdBack] first. */
+    override fun buildObservable(params: Long): Flowable<*> =
+        // a second sender finds the message taken
+        Flowable.defer { Flowable.fromIterable(listOfNotNull(state.begin(params))) }
+            .subscribeOn(Schedulers.io())
+            .concatMap(::send)
+
+    private fun send(message: ScheduledMessage): Flowable<*> {
+        val recipients = message.recipients.toList()
+        val targets = if (message.sendAsGroup) listOf(recipients) else recipients.map { listOf(it) }
+        val attachments = message.attachments.toList()
+        val remaining = recipients.toMutableList()
+
+        return sendEach(
+            targets,
+            send = { target ->
+                sendNewMessage.buildObservable(
+                    SendNewMessage.Params(
+                        message.subId, 0, target, message.body, message.sendAsGroup,
+                        attachments.map { Attachment(context, Uri.parse(it)) },
+                        keepFiles = true
+                    )
                 )
+            },
+            onSent = { target ->
+                target.forEach { remaining.remove(it) }
+                if (remaining.isNotEmpty()) state.progress(message, remaining)
             }
-            .flatMap(sendNewMessage::buildObservable)
-            .doOnNext { deleteScheduledMessagesInteractor.execute(listOf(params)) } // attachment files; the row is already gone
+        )
+            .observeOn(Schedulers.io())
+            .doOnSuccess { failed ->
+                tryOrNull(true) {
+                    if (state.finish(message, failed)) notificationManager.notifyScheduledFailed(message.id)
+                    else if (failed.isEmpty()) deleteFiles(attachments)
+                }
+            }
+            .toFlowable()
+    }
+
+    private fun deleteFiles(attachments: List<String>) {
+        FileUtils.deleteCopies(
+            attachments.map(Uri::parse).filter { it.scheme == "file" }.mapNotNull { it.path?.let(::File) }
+        )
     }
 
 }

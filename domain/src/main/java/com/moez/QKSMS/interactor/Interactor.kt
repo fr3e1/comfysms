@@ -40,6 +40,17 @@ abstract class Interactor<in Params> : Disposable {
                 .subscribe({}, Timber::w)
     }
 
+    /** Like [execute], but reports the result: exactly one of the callbacks runs, on the main thread. */
+    fun executeWithResult(params: Params, onSuccess: () -> Unit, onError: (Throwable) -> Unit) {
+        disposables += Flowable.defer { buildObservable(params) }
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe({}, { error ->
+                    Timber.w(error)
+                    onError(error)
+                }, onSuccess)
+    }
+
     override fun dispose() {
         return disposables.dispose()
     }

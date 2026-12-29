@@ -52,6 +52,7 @@ class GalleryActivity : QkActivity(), GalleryView {
     @Inject lateinit var pagerAdapter: GalleryPagerAdapter
 
     val partId by lazy { intent.getLongExtra("partId", 0L) }
+    private var shownPartId = 0L // the page to return to after a rotation
 
     private val optionsItemSubject: Subject<Int> = PublishSubject.create()
     private val pageChangedSubject: Subject<MmsPart> = PublishSubject.create()
@@ -63,6 +64,8 @@ class GalleryActivity : QkActivity(), GalleryView {
         binding = GalleryActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
         showBackButton(true)
+        shownPartId = savedInstanceState?.getLong("shownPartId") ?: partId
+        val startPartId = shownPartId // the pager reports page 0 before it is moved
         viewModel.bindView(this)
 
         binding.pager.adapter = pagerAdapter
@@ -75,7 +78,7 @@ class GalleryActivity : QkActivity(), GalleryView {
         pagerAdapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
             override fun onChanged() {
                 pagerAdapter.data?.takeIf { pagerAdapter.itemCount > 0 }
-                        ?.indexOfFirst { part -> part.id == partId }
+                        ?.indexOfFirst { part -> part.id == startPartId }
                         ?.let { index ->
                             onPageSelected(index)
                             binding.pager.setCurrentItem(index, false)
@@ -86,11 +89,21 @@ class GalleryActivity : QkActivity(), GalleryView {
     }
 
     fun onPageSelected(position: Int) {
+        pagerAdapter.pauseAll() // only the current page may play, and it starts paused
+
         binding.toolbarSubtitle.text = pagerAdapter.getItem(position)?.messages?.firstOrNull()?.date
                 ?.let(dateFormatter::getDetailedTimestamp)
         binding.toolbarSubtitle.isVisible = binding.toolbarTitle.text.isNotBlank()
 
-        pagerAdapter.getItem(position)?.run(pageChangedSubject::onNext)
+        pagerAdapter.getItem(position)?.let { part ->
+            shownPartId = part.id
+            pageChangedSubject.onNext(part)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong("shownPartId", shownPartId)
     }
 
     override fun render(state: GalleryState) {
@@ -105,6 +118,8 @@ class GalleryActivity : QkActivity(), GalleryView {
     override fun screenTouched(): Observable<*> = pagerAdapter.clicks
 
     override fun pageChanged(): Observable<MmsPart> = pageChangedSubject
+
+    override fun openWith(): Observable<MmsPart> = pagerAdapter.openWith
 
     override fun requestStoragePermission() {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 0)
@@ -126,6 +141,11 @@ class GalleryActivity : QkActivity(), GalleryView {
             else -> optionsItemSubject.onNext(item.itemId)
         }
         return true
+    }
+
+    override fun onStop() {
+        pagerAdapter.pauseAll()
+        super.onStop()
     }
 
     override fun onDestroy() {

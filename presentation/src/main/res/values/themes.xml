@@ -141,7 +141,8 @@
     </style>
 
     <style name="AppTheme.Gallery" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:background">@color/black</item>
+        <!-- windowBackground only: android:background reaches every view and paints over the video surface -->
+        <item name="android:windowBackground">@color/black</item>
     </style>
 
     <!-- Pure black surfaces (AMOLED). Applied with force=true after any dynamic colour overlay while night + black is active. -->

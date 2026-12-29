@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 ComfySMS contributors
+  ~
+  ~ This file is part of ComfySMS, based on QUIK and QKSMS.
+  ~
+  ~ ComfySMS is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ ComfySMS is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+  -->
+<resources>
+    <string name="comfy_media_compressing_photo">Compressing photo…</string>
+    <string name="comfy_media_compressing_video">Compressing video… %1$d%%</string>
+    <string name="comfy_media_preparing_item">%1$s (%2$d of %3$d)</string>
+    <string name="comfy_media_too_long_title">Video too long</string>
+    <string name="comfy_media_too_long_text">Your carrier allows about %1$d KB per message. This video can be at most about %2$d seconds long. Trim it and try again.</string>
+    <string name="comfy_media_too_large_title">Too much to send</string>
+    <string name="comfy_media_too_large_text">These attachments don\'t fit in one message (limit about %1$d KB). Remove some and try again.</string>
+    <string name="comfy_media_unreadable_title">Can\'t open attachment</string>
+    <string name="comfy_media_unreadable_text">An attachment can\'t be read. Remove it and add it again.</string>
+    <string name="comfy_media_video_failed_title">Can\'t compress video</string>
+    <string name="comfy_media_video_failed_text">This video can\'t be made small enough on this phone.</string>
+    <string name="comfy_media_no_space_title">Not enough storage</string>
+    <string name="comfy_media_no_space_text">Free up some space and try again.</string>
+    <string name="comfy_media_not_created_title">Message not sent</string>
+    <string name="comfy_media_not_created_text">The message couldn\'t be created. Your text and attachments are still here.</string>
+    <string name="comfy_media_gif_still">The animation was too large and was sent as a picture.</string>
+    <string name="comfy_media_downloading">Downloading media…</string>
+    <string name="comfy_media_failed">Couldn\'t download. Tap to retry.</string>
+    <string name="comfy_media_gone">This media is no longer available.</string>
+    <string name="comfy_media_save_failed">Couldn\'t save</string>
+    <string name="comfy_send_error_no_connection">No connection.</string>
+    <string name="comfy_send_error_data_off">Mobile data is off.</string>
+    <string name="comfy_send_error_carrier">Your carrier refused the message.</string>
+    <string name="comfy_send_error_setup">MMS isn\'t set up for this SIM.</string>
+    <string name="comfy_send_error_sim">This SIM isn\'t available.</string>
+    <string name="comfy_send_error_too_large">Too large for your carrier.</string>
+    <string name="comfy_send_error_not_built">The message couldn\'t be prepared.</string>
+    <string name="comfy_send_error_timeout">No answer from the network.</string>
+    <string name="comfy_send_error_retry_suffix">%1$s Tap to try again</string>
+</resources>

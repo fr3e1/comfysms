@@ -18,13 +18,21 @@
  */
 package dev.octoshrimpy.quik.repository
 
+import dev.octoshrimpy.quik.worker.MmsSendWatchdogWorker
+import dev.octoshrimpy.quik.media.MmsSendError
+import dev.octoshrimpy.quik.media.MediaTypes
+import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MediaPrepareRequest
+import dev.octoshrimpy.quik.media.MediaPrepareEvent
+import dev.octoshrimpy.quik.media.MediaPreparer
+import dev.octoshrimpy.quik.media.MediaException
+import com.google.android.mms.MMSPart
 import com.moez.QKSMS.manager.QkTransaction
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -32,11 +40,7 @@ import android.provider.MediaStore
 import android.provider.Telephony
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
-import android.telephony.SmsManager
-import android.webkit.MimeTypeMap
 import androidx.core.content.contentValuesOf
-import com.google.android.mms.ContentType
-import com.klinker.android.send_message.SmsManagerFactory
 import dev.octoshrimpy.quik.common.util.extensions.now
 import dev.octoshrimpy.quik.compat.TelephonyCompat
 import dev.octoshrimpy.quik.extensions.anyOf
@@ -44,7 +48,6 @@ import dev.octoshrimpy.quik.extensions.insertOrUpdate
 import dev.octoshrimpy.quik.extensions.isImage
 import dev.octoshrimpy.quik.extensions.isVideo
 import dev.octoshrimpy.quik.extensions.map
-import dev.octoshrimpy.quik.extensions.resourceExists
 import dev.octoshrimpy.quik.manager.setWakeupAlarmWithPolicy
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
 import dev.octoshrimpy.quik.manager.KeyManager
@@ -62,7 +65,7 @@ import dev.octoshrimpy.quik.receiver.MessageDeliveredReceiver
 import dev.octoshrimpy.quik.receiver.MessageSentReceiver
 import dev.octoshrimpy.quik.receiver.SendDelayedMessageReceiver
 import dev.octoshrimpy.quik.receiver.SendDelayedMessageReceiver.Companion.MESSAGE_ID_EXTRA
-import dev.octoshrimpy.quik.util.ImageUtils
+import dev.octoshrimpy.quik.util.FileUtils
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
 import dev.octoshrimpy.quik.util.Preferences
 import dev.octoshrimpy.quik.util.sha256
@@ -79,7 +82,6 @@ import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.sqrt
 
 @Singleton
 open class MessageRepositoryImpl @Inject constructor(
@@ -92,6 +94,7 @@ open class MessageRepositoryImpl @Inject constructor(
     private val reactions: EmojiReactionRepository,
     private val cursorToMessage: CursorToMessage,
     private val cursorToPart: CursorToPart,
+    private val mediaPreparer: MediaPreparer,
 ) : MessageRepository {
 
     override val deduplicationProgress: Subject<MessageRepository.DeduplicationProgress> =
@@ -199,61 +202,69 @@ open class MessageRepositoryImpl @Inject constructor(
     override fun savePart(id: Long): Uri? {
         val part = getPart(id) ?: return null
 
-        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(part.type)
-            ?: return null
+        val type = MediaTypes.resolve(part.type, part.name)
+        val extension = MediaTypes.extensionFor(type)
+            ?: part.name?.substringAfterLast('.', "")?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
+            ?: "bin"
         // fileDateAndTime is divided by 1000 in order to remove the extra 0's after date and time
         // This way the file name isn't so long.
         val fileDateAndTime = (part.messages?.first()?.date)?.div(1000)
-        val fileName = "QUIK_${part.type.split("/").last()}_$fileDateAndTime.$extension"
+        val fileName = "QUIK_${type.split("/").last()}_$fileDateAndTime.$extension"
 
         val values = contentValuesOf(
             MediaStore.MediaColumns.DISPLAY_NAME to fileName,
-            MediaStore.MediaColumns.MIME_TYPE to part.type,
+            MediaStore.MediaColumns.MIME_TYPE to type,
         )
+        val isImage = type.startsWith("image/")
+        val isVideo = type.startsWith("video/")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.put(MediaStore.MediaColumns.IS_PENDING, 1)
             values.put(
                 MediaStore.MediaColumns.RELATIVE_PATH, when {
-                    part.isImage() -> "${Environment.DIRECTORY_PICTURES}/QUIK"
-                    part.isVideo() -> "${Environment.DIRECTORY_MOVIES}/QUIK"
+                    isImage -> "${Environment.DIRECTORY_PICTURES}/QUIK"
+                    isVideo -> "${Environment.DIRECTORY_MOVIES}/QUIK"
                     else -> "${Environment.DIRECTORY_DOWNLOADS}/QUIK"
                 }
             )
         }
 
         val contentUri = when {
-            part.isImage() -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            part.isVideo() -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            isImage -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            isVideo -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI
 
             else -> MediaStore.Files.getContentUri("external")
         }
 
-        val uri = context.contentResolver.insert(contentUri, values)
-        Timber.v("Saving part ${part.id} (${part.type}) to $uri")
+        var uri: Uri? = null
+        return try {
+            val target = context.contentResolver.insert(contentUri, values) ?: return null
+            uri = target
+            Timber.v("Saving part ${part.id} to $target")
 
-        uri?.let {
-            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                context.contentResolver.openInputStream(part.getUri())?.use { inputStream ->
-                    inputStream.copyTo(outputStream, 1024)
-                }
-            }
-            Timber.v("Saved part ${part.id} (${part.type}) to $uri")
+            // throws unless something was copied, so the row is removed below instead of reported as saved
+            FileUtils.copyNonEmpty(
+                { context.contentResolver.openInputStream(part.getUri()) },
+                { context.contentResolver.openOutputStream(target) }
+            )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.update(
-                    uri,
+                    target,
                     contentValuesOf(MediaStore.MediaColumns.IS_PENDING to 0),
                     null,
                     null
                 )
-                Timber.v("Marked $uri as not pending")
             }
-        }
 
-        return uri
+            target
+        } catch (e: Exception) {
+            Timber.e(e, "saving part ${part.id} failed")
+            uri?.let { tryOrNull(true) { context.contentResolver.delete(it, null, null) } }
+            null
+        }
     }
 
     override fun getUnreadUnseenMessages(threadId: Long): RealmResults<Message> =
@@ -448,188 +459,96 @@ open class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    /** Prepares the attachments to fit the carrier limit and reads them completely. */
+    private fun prepareParts(
+        subId: Int, recipientCount: Int, body: String, attachments: Collection<Attachment>
+    ): MutableList<MMSPart> {
+        if (attachments.isEmpty()) return mutableListOf()
+
+        val result = mediaPreparer
+            .prepare(MediaPrepareRequest(subId, recipientCount, body, attachments.toList()))
+            .blockingLast()
+        val items = when (result) {
+            is MediaPrepareEvent.Ready -> result.items
+            is MediaPrepareEvent.Failed -> throw MediaException(result.problem)
+            is MediaPrepareEvent.Progress -> throw MediaException(MediaProblem.NotCreated)
+        }
+
+        return items.map { item ->
+            val bytes = try {
+                context.contentResolver.openInputStream(item.uri)?.use { it.readBytes() }
+            } catch (e: Exception) {
+                Timber.e("prepared attachment not readable: %s", e.javaClass.simpleName)
+                null
+            }
+            if (bytes == null || bytes.isEmpty() || bytes.size < item.sizeBytes)
+                throw MediaException(MediaProblem.Unreadable)
+
+            MMSPart().apply {
+                MimeType = item.mimeType
+                Name = item.fileName
+                Data = bytes
+            }
+        }.toMutableList()
+    }
+
     override fun sendNewMessages(
         subId: Int, toAddresses: Collection<String>, body: String,
         attachments: Collection<Attachment>, sendAsGroup: Boolean, delayMs: Int
     ): Collection<Message> {
         Timber.v("sending message(s)")
 
-        val parts = mutableListOf<com.google.android.mms.MMSPart>()
-
-        if (attachments.isNotEmpty()) {
-            Timber.v("has attachments")
-            val smsManager = subId.takeIf { it != -1 }
-                ?.let(SmsManagerFactory::createSmsManager)
-                ?: SmsManager.getDefault()
-
-            val maxWidth = smsManager.carrierConfigValues
-                .getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_WIDTH)
-                .takeIf { prefs.mmsSize.get() == -1 }
-                ?: Int.MAX_VALUE
-
-            val maxHeight = smsManager.carrierConfigValues
-                .getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_HEIGHT)
-                .takeIf { prefs.mmsSize.get() == -1 }
-                ?: Int.MAX_VALUE
-
-            var remainingBytes = when (prefs.mmsSize.get()) {
-                -1 -> smsManager.carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
-                0 -> Int.MAX_VALUE
-                else -> prefs.mmsSize.get() * 1024
-            } * 0.9 // Ugly, but buys us a bit of wiggle room
-
-            remainingBytes -= body.takeIf { it.isNotEmpty() }?.toByteArray()?.size ?: 0
-
-            // Attach those that can't be compressed (ie. everything but images)
-            parts += attachments
-                // filter in non-images only
-                .filter { !it.isImage(context) }
-                // filter in only items that exist (user may have deleted the file)
-                .filter { it.uri.resourceExists(context) }
-                .map {
-                    remainingBytes -= it.getResourceBytes(context).size
-                    val part = com.google.android.mms.MMSPart().apply {
-                        MimeType = it.getType(context)
-                        Name = it.getName(context)
-                        Data = it.getResourceBytes(context)
-                    }
-
-                    // release the attachment hold on the image bytes so the GC can reclaim
-                    it.releaseResourceBytes()
-
-                    part
-                }
-
-            val imageBytesByAttachment = attachments
-                // filter in images only
-                .filter { it.isImage(context) }
-                // filter in only items that exist (user may have deleted the file)
-                .filter { it.uri.resourceExists(context) }
-                .associateWith {
-                    when (it.getType(context) == "image/gif") {
-                        true -> ImageUtils.getScaledGif(context, it.uri, maxWidth, maxHeight)
-                        false -> ImageUtils.getScaledImage(context, it.uri, maxWidth, maxHeight)
-                    }
-                }
-                .toMutableMap()
-
-            val imageByteCount = imageBytesByAttachment.values.sumOf { it.size }
-            if (imageByteCount > remainingBytes) {
-                imageBytesByAttachment.forEach { (attachment, originalBytes) ->
-                    val uri = attachment.uri
-                    val maxBytes = originalBytes.size / imageByteCount.toFloat() * remainingBytes
-
-                    // Get the image dimensions
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(
-                        context.contentResolver.openInputStream(uri),
-                        null,
-                        options
-                    )
-                    val width = options.outWidth
-                    val height = options.outHeight
-                    val aspectRatio = width.toFloat() / height.toFloat()
-
-                    var attempts = 0
-                    var scaledBytes = originalBytes
-
-                    while (scaledBytes.size > maxBytes) {
-                        // Estimate how much we need to scale the image down by. If it's still
-                        // too big, we'll need to try smaller and smaller values
-                        val scale = maxBytes / originalBytes.size * (0.9 - attempts * 0.2)
-                        if (scale <= 0) {
-                            Timber.w(
-                                "Failed to compress ${
-                                    originalBytes.size / 1024
-                                }Kb to ${maxBytes.toInt() / 1024}Kb"
-                            )
-                            return@forEach
-                        }
-
-                        val newArea = scale * width * height
-                        val newWidth = sqrt(newArea * aspectRatio).toInt()
-                        val newHeight = (newWidth / aspectRatio).toInt()
-
-                        attempts++
-                        scaledBytes = when (attachment.getType(context) == "image/gif") {
-                            true -> ImageUtils.getScaledGif(
-                                context, attachment.uri, newWidth, newHeight
-                            )
-
-                            false -> ImageUtils.getScaledImage(
-                                context, attachment.uri, newWidth, newHeight
-                            )
-                        }
-
-                        Timber.d(
-                            "Compression attempt $attempts: ${
-                                scaledBytes.size / 1024
-                            }/${maxBytes.toInt() / 1024}Kb ($width*$height -> $newWidth*${
-                                newHeight
-                            })"
-                        )
-
-                        // release the attachment hold on the image bytes so the GC can reclaim
-                        attachment.releaseResourceBytes()
-                    }
-
-                    Timber.v(
-                        "Compressed ${originalBytes.size / 1024}Kb to ${
-                            scaledBytes.size / 1024
-                        }Kb with a target size of ${
-                            maxBytes.toInt() / 1024
-                        }Kb in $attempts attempts"
-                    )
-                    imageBytesByAttachment[attachment] = scaledBytes
-                }
-            }
-
-            imageBytesByAttachment.forEach { (attachment, bytes) ->
-                parts += com.google.android.mms.MMSPart().apply {
-                    MimeType =
-                        if (attachment.getType(context) == "image/gif") ContentType.IMAGE_GIF
-                        else ContentType.IMAGE_JPEG
-                    Name = attachment.getName(context)
-                    Data = bytes
-                }
-            }
-        }
+        val parts = prepareParts(subId, toAddresses.size, body, attachments)
 
         Timber.v("create os provider message")
 
         // 3 stage sending process - stage 1, create records in os provider
         val group = (sendAsGroup && (toAddresses.size > 1))
-        val messageUri = QkTransaction.createMessage(
-            context, subId, body, prefs.signature.get(),
-            toAddresses.map(phoneNumberUtils::normalizeNumber).toTypedArray(),
-            parts, group, prefs.longAsMms.get(), prefs.unicode.get()
-        )
-
-        if (messageUri == Uri.EMPTY) {
-            Timber.v("create os provider message failed")
-            return listOf()
+        val messageUri = try {
+            QkTransaction.createMessage(
+                context, subId, body, prefs.signature.get(),
+                toAddresses.map(phoneNumberUtils::normalizeNumber).toTypedArray(),
+                parts, group, prefs.longAsMms.get(), prefs.unicode.get()
+            )
+        } catch (e: Exception) {
+            Timber.e(e, "create os provider message failed")
+            Uri.EMPTY
         }
 
-        val message = syncProviderMessage(messageUri, group)
+        if (messageUri == Uri.EMPTY)
+            throw MediaException(MediaProblem.NotCreated)
+
+        val message = try {
+            syncProviderMessage(messageUri, group)
+        } catch (e: Exception) {
+            Timber.e(e, "sync message failed for uri $messageUri")
+            null
+        }
         if (message == null) {
-            Timber.v("sync message failed for uri $messageUri")
-            return listOf()
+            tryOrNull(true) { context.contentResolver.delete(messageUri, null, null) }
+            throw MediaException(MediaProblem.NotCreated)
         }
 
         Timber.v("created message id ${message.id} from uri $messageUri")
 
+        // from here on the message exists, so failures are shown on it instead of being thrown.
+        // Watched at once: if the process dies before the hand-over it ends as failed, not "sending" for ever
+        watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
+
         if (delayMs > 0) {  // if delaying
             val sendTime = (now() + delayMs)
 
-            // set delay time on the db message
-            Realm.getDefaultInstance().use { realm ->
-                realm.executeTransaction {
-                    realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+            tryOrNull(true) {
+                // set delay time on the db message
+                Realm.getDefaultInstance().use { realm ->
+                    realm.executeTransaction {
+                        realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+                    }
                 }
             }
 
             // create alarm that will trigger sending the message
-            scheduleDelayedSms(message.id, sendTime)
+            queueDelayed(message.id, sendTime, delayMs)
 
             Timber.v("set ${delayMs}ms delay for message id ${message.id}")
 
@@ -638,6 +557,17 @@ open class MessageRepositoryImpl @Inject constructor(
 
         // send now (message will be exploded, as required, and all sent)
         return sendMessage(message)
+    }
+
+    /** The watchdog comes first: if it or the alarm can't be set, nothing is armed and the message is failed. */
+    private fun queueDelayed(messageId: Long, sendTime: Long, delayMs: Int) {
+        try {
+            MmsSendWatchdogWorker.schedule(context, messageId, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
+            scheduleDelayedSms(messageId, sendTime)
+        } catch (e: Exception) {
+            Timber.e(e, "delaying message id $messageId failed")
+            reportFailure(messageId, MmsSendError.CODE_BUILD_FAILED)
+        }
     }
 
     private fun scheduleDelayedSms(messageId: Long, sendTime: Long) =
@@ -659,42 +589,63 @@ open class MessageRepositoryImpl @Inject constructor(
             return listOf()
         }
 
-        val message = syncProviderMessage(uri, group, hidden = true)
-        if (message == null) {
-            Timber.v("sync reaction message failed")
-            return listOf()
-        }
-
+        // until the message is handed on, any failure removes it again; a rolled back transaction keeps the shadows
         val sendTime = now() + delayMs
-        Realm.getDefaultInstance().use { realm ->
-            if (delayMs > 0) {
-                realm.executeTransaction {
-                    realm.copyToRealmOrUpdate(message.apply { date = sendTime })
-                }
+        var stored: Message? = null
+        val message = ReactionLifecycle.orDiscard(
+            discard = { e ->
+                Timber.e(e, "reaction message not created, removing it")
+                discardReaction(uri, stored?.id)
             }
-
-            realm.executeTransaction {
-                val reactionMessage = realm.where(Message::class.java).equalTo("id", message.id).findFirst()
-                val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
-                when {
-                    reactionMessage == null -> Timber.e("reaction message id ${message.id} not found")
-                    target != null && target.threadId == reactionMessage.threadId ->
-                        reactions.applyOwnPending(reactionMessage, reaction, target, realm)
-                    else -> {
-                        reactionMessage.isEmojiReaction = true
-                        Timber.w("reaction target $targetMessageId not in thread ${reactionMessage.threadId}")
-                    }
-                }
-            }
-        }
+        ) {
+            val message = checkNotNull(syncProviderMessage(uri, group, hidden = true)) { "sync failed" }
+            stored = message
+            // before anything else: a death from here on ends as a failed message, not "sending" for ever
+            watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
+            applyReaction(message, reaction, targetMessageId, sendTime.takeIf { delayMs > 0 })
+            message
+        } ?: return listOf()
 
         if (delayMs > 0) {
-            scheduleDelayedSms(message.id, sendTime)
+            queueDelayed(message.id, sendTime, delayMs)
             Timber.v("set ${delayMs}ms delay for reaction message id ${message.id}")
             return listOf(message)
         }
 
         return sendMessage(message)
+    }
+
+    private fun applyReaction(
+        message: Message, reaction: ParsedEmojiReaction, targetMessageId: Long, sendTime: Long?
+    ) = Realm.getDefaultInstance().use { realm ->
+        if (sendTime != null) {
+            realm.executeTransaction {
+                realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+            }
+        }
+
+        realm.executeTransaction {
+            val reactionMessage = realm.where(Message::class.java).equalTo("id", message.id).findFirst()
+            val target = realm.where(Message::class.java).equalTo("id", targetMessageId).findFirst()
+            when {
+                reactionMessage == null -> Timber.e("reaction message id ${message.id} not found")
+                target != null && target.threadId == reactionMessage.threadId ->
+                    reactions.applyOwnPending(reactionMessage, reaction, target, realm)
+                else -> {
+                    reactionMessage.isEmojiReaction = true
+                    Timber.w("reaction target $targetMessageId not in thread ${reactionMessage.threadId}")
+                }
+            }
+        }
+    }
+
+    /** Removes a reaction message that will never be sent, so that a resync can't bring it back. */
+    private fun discardReaction(uri: Uri, messageId: Long?) {
+        messageId?.let { id ->
+            tryOrNull(true) { MmsSendWatchdogWorker.cancel(context, id) }
+            tryOrNull(true) { deleteMessages(listOf(id)) }
+        }
+        tryOrNull(true) { context.contentResolver.delete(uri, null, null) }
     }
 
     // ADR-061: the guards run first, so a refused cancel leaves the alarm armed. The alarm is cancelled only once
@@ -746,50 +697,105 @@ open class MessageRepositoryImpl @Inject constructor(
     }
 
     override fun sendMessage(message: Message): Collection<Message> {
-        val retVal = mutableListOf<Message>()
-
-        tryOrNull(true) {
-            // explode message if needed
-            val explodedMessages = QkTransaction.explodeMessage(
-                context, message.getUri(), message.sendAsGroup
-            ).filter { explodedMessageUri -> (explodedMessageUri != Uri.EMPTY) }
-
-            // if multiple messages to send, create each and recurse to send
-            if (explodedMessages.size > 1) {
-                explodedMessages.forEach { explodedMessageUri ->
-                    val childMessage = syncProviderMessage(explodedMessageUri, message.sendAsGroup)
-                    if (childMessage != null) {
-                        Timber.v("created message id ${childMessage.id} from uri $explodedMessageUri")
-                        retVal.addAll(sendMessage(childMessage))
-                    }
-                    else
-                        Timber.e("sync failed for uri $explodedMessageUri")
-                }
-
-                // mark original message as sent
-                markSent(message.id)
-            } else {
-                markSending(message.id)
-
-                // individual message to send, send it
-                val sentIntent = Intent(context, MessageSentReceiver::class.java)
-                    .putExtra(MessageSentReceiver.EXTRA_QUIK_MESSAGE_ID, message.id)
-
-                val deliveryIntent =
-                    if (prefs.delivery.get())
-                        Intent(context, MessageDeliveredReceiver::class.java)
-                            .putExtra(MessageDeliveredReceiver.EXTRA_QUIK_MESSAGE_ID, message.id)
-                    else null
-
-                // use values from os provider to resend the message, except subId
-                if (!QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent))
-                    Timber.e("message id ${message.id} not sent by smsmms")
-            }
-
-            retVal.add(message)
+        val copies = try {
+            explode(message)
+        } catch (e: Exception) {
+            Timber.e(e, "exploding message id ${message.id} failed")
+            null
         }
 
-        return retVal
+        if (copies == null) {
+            // nothing has been sent; the original is shown as failed and can be retried
+            tryOrNull(true) { markSending(message.id) }
+            reportFailure(message.id, MmsSendError.CODE_BUILD_FAILED)
+            return listOf(message)
+        }
+
+        if (copies.isEmpty()) {
+            handOver(message)
+            return listOf(message)
+        }
+
+        // the original is closed before the first hand-over: from then on each copy carries its own state, so a
+        // death in between can't leave a failed original whose retry would reach some recipients twice
+        MmsSendWatchdogWorker.watchAllThenHandOver(
+            copies,
+            watch = { watch(it.id, MmsSendWatchdogWorker.TIMEOUT_MS) },
+            closeOriginal = {
+                tryOrNull(true) {
+                    watch(message.id, MmsSendWatchdogWorker.TIMEOUT_MS)
+                    markSending(message.id) // a retried original is in the failed box, which a success doesn't override
+                    markSent(message.id)
+                    MmsSendWatchdogWorker.cancel(context, message.id)
+                }
+            },
+            handOver = ::handOver
+        )
+
+        return copies + message
+    }
+
+    /**
+     * One stored copy of [message] per recipient; empty when it is sent as it is; null when not all copies could be
+     * created and stored, in which case none is left behind.
+     */
+    private fun explode(message: Message): List<Message>? {
+        val messageUri = message.getUri()
+        val uris = QkTransaction.explodeMessage(context, messageUri, message.sendAsGroup)
+        if (uris.isEmpty()) return null
+        if (uris.size == 1 && uris.first() == messageUri) return emptyList()
+
+        val copies = uris.mapNotNull { uri ->
+            tryOrNull(true) { syncProviderMessage(uri, message.sendAsGroup) }
+        }
+        if (copies.size == uris.size) return copies
+
+        Timber.e("sync failed for ${uris.size - copies.size} of ${uris.size} copies")
+        tryOrNull(true) { deleteMessages(copies.map { it.id }) }
+        uris.forEach { uri -> tryOrNull(true) { context.contentResolver.delete(uri, null, null) } }
+        return null
+    }
+
+    private fun watch(messageId: Long, delayMs: Long) {
+        tryOrNull(true) { MmsSendWatchdogWorker.schedule(context, messageId, delayMs) }
+    }
+
+    private fun handOver(message: Message) {
+        val messageId = message.id
+        try {
+            MmsSendWatchdogWorker.schedule(context, messageId, MmsSendWatchdogWorker.TIMEOUT_MS)
+            markSending(messageId)
+
+            // individual message to send, send it
+            val sentIntent = Intent(context, MessageSentReceiver::class.java)
+                .putExtra(MessageSentReceiver.EXTRA_QUIK_MESSAGE_ID, messageId)
+
+            val deliveryIntent =
+                if (prefs.delivery.get())
+                    Intent(context, MessageDeliveredReceiver::class.java)
+                        .putExtra(MessageDeliveredReceiver.EXTRA_QUIK_MESSAGE_ID, messageId)
+                else null
+
+            // use values from os provider to resend the message, except subId
+            val code = QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent)
+            if (code != 0) reportFailure(messageId, code)
+            // an SMS is only watched up to here; the radio's own result decides afterwards
+            else if (message.isSms()) tryOrNull(true) { MmsSendWatchdogWorker.cancel(context, messageId) }
+        } catch (e: Exception) {
+            Timber.e(e, "message id $messageId not sent")
+            reportFailure(messageId, MmsSendError.CODE_BUILD_FAILED)
+        }
+    }
+
+    /** Failures before the radio take the same path as radio results, so the user is notified the same way. */
+    private fun reportFailure(messageId: Long, code: Int) {
+        tryOrNull(true) {
+            context.sendBroadcast(
+                Intent(context, MessageSentReceiver::class.java)
+                    .putExtra(MessageSentReceiver.EXTRA_QUIK_MESSAGE_ID, messageId)
+                    .putExtra(MessageSentReceiver.EXTRA_LOCAL_ERROR, code)
+            )
+        }
     }
 
     override fun sendMessage(messageId: Long) =
@@ -930,31 +936,29 @@ open class MessageRepositoryImpl @Inject constructor(
 
             realm.where(Message::class.java).equalTo("id", messageId).findFirst()
                 ?.let { message ->
-                    if (message.isSms()) {
-                        // update the message in realm
-                        realm.executeTransaction { message.boxId = Sms.MESSAGE_TYPE_SENT }
+                    var sent = false
+                    // checked and written in one transaction, so a failure can't slip in between
+                    realm.executeTransaction {
+                        val inFailedBox = message.boxId ==
+                                if (message.isSms()) Sms.MESSAGE_TYPE_FAILED else Mms.MESSAGE_BOX_FAILED
+                        if (!MessageSentReceiver.mayMarkSent(inFailedBox, message.errorCode))
+                            return@executeTransaction
+
+                        message.boxId = if (message.isSms()) Sms.MESSAGE_TYPE_SENT else Mms.MESSAGE_BOX_SENT
+                        message.errorCode = 0
 
                         // Update the message in the native ContentProvider
                         context.contentResolver.update(
                             message.getUri(),
-                            contentValuesOf(Sms.TYPE to Sms.MESSAGE_TYPE_SENT),
+                            if (message.isSms()) contentValuesOf(Sms.TYPE to Sms.MESSAGE_TYPE_SENT)
+                            else contentValuesOf(Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_SENT),
                             null,
                             null
                         )
-                    } else {
-                        // update the message in realm
-                        realm.executeTransaction { message.boxId = Mms.MESSAGE_BOX_SENT }
-
-                        // Update the message in the native ContentProvider
-                        context.contentResolver.update(
-                            message.getUri(),
-                            contentValuesOf(Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_SENT),
-                            null,
-                            null
-                        )
+                        sent = true
                     }
 
-                    if (message.isMe()) settleSentReaction(realm, message)
+                    if (sent && message.isMe()) settleSentReaction(realm, message)
                 }
         }
     }
@@ -1007,13 +1011,16 @@ open class MessageRepositoryImpl @Inject constructor(
 
             realm.where(Message::class.java).equalTo("id", messageId).findFirst()
                 ?.let { message ->
-                    if (message.isSms()) {
-                        if (message.boxId != Sms.MESSAGE_TYPE_FAILED) {
-                            // Update the message in realm
-                            realm.executeTransaction {
-                                message.boxId = Sms.MESSAGE_TYPE_FAILED
-                                message.errorCode = resultCode
-                            }
+                    var failed = false
+                    // checked and written in one transaction: a success that just arrived is not overwritten
+                    realm.executeTransaction {
+                        if (!MessageSentReceiver.mayMarkFailed(message.isSms(), message.boxId, resultCode))
+                            return@executeTransaction
+                        failed = true
+
+                        if (message.isSms()) {
+                            message.boxId = Sms.MESSAGE_TYPE_FAILED
+                            message.errorCode = resultCode
 
                             // Update the message in the native ContentProvider
                             context.contentResolver.update(
@@ -1025,15 +1032,9 @@ open class MessageRepositoryImpl @Inject constructor(
                                 null,
                                 null
                             )
-                            true
-                        } else false
-                    } else {  // mms
-                        if (message.boxId != Mms.MESSAGE_BOX_FAILED) {
-                            // Update the message in realm
-                            realm.executeTransaction {
-                                message.boxId = Mms.MESSAGE_BOX_FAILED
-                                message.errorCode = resultCode
-                            }
+                        } else {  // mms
+                            message.boxId = Mms.MESSAGE_BOX_FAILED
+                            message.errorCode = resultCode
 
                             // Update the message in the native ContentProvider
                             context.contentResolver.update(
@@ -1056,9 +1057,9 @@ open class MessageRepositoryImpl @Inject constructor(
                                 "${Telephony.MmsSms.PendingMessages.MSG_ID} = ?",
                                 arrayOf(message.id.toString())
                             )
-                            true
-                        } else false
+                        }
                     }
+                    failed
             } ?: false
         }
 

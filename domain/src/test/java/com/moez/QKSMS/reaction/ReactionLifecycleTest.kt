@@ -41,4 +41,29 @@ class ReactionLifecycleTest {
         assertEquals(true, ReactionLifecycle.restoresShadows(Settlement.CANCELLED))
         assertEquals(true, ReactionLifecycle.restoresShadows(Settlement.FAILED))
     }
+
+    @Test fun awaitsSendOnlyForAnUnappliedOwnRowStillSending() {
+        for (me in listOf(false, true)) for (sending in listOf(false, true)) for (applied in listOf(false, true)) {
+            assertEquals(
+                "$me $sending $applied", me && sending && !applied,
+                ReactionLifecycle.awaitsSend(me, sending, applied)
+            )
+        }
+    }
+
+    @Test fun orDiscardReturnsTheResultAndKeepsIt() {
+        var discarded = false
+        assertEquals("row", ReactionLifecycle.orDiscard({ discarded = true }) { "row" })
+        assertEquals(false, discarded)
+    }
+
+    @Test fun orDiscardRemovesWhatWasCreatedWhenTheBlockThrows() {
+        val rows = mutableListOf<String>()
+        val result = ReactionLifecycle.orDiscard({ rows.clear() }) {
+            rows.add("provider row")
+            error("existing primary key value")
+        }
+        assertEquals(null, result as Any?)
+        assertEquals(emptyList<String>(), rows)
+    }
 }

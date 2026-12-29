@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.extensions
 
+import dev.octoshrimpy.quik.media.MediaTypes
 import android.annotation.SuppressLint
 import dev.octoshrimpy.quik.util.FileNames
 import android.content.ContentResolver
@@ -76,7 +77,8 @@ fun Uri.getType(context: Context): String {
         ContentResolver.SCHEME_FILE -> retVal =
             MimeTypeMap.getSingleton().getMimeTypeFromExtension(this.toFile().extension)
     }
-    return retVal ?: "application/octect-stream"
+    // providers often say nothing useful; the file name usually does
+    return if (MediaTypes.isGeneric(retVal)) MediaTypes.resolve(retVal, getName(context)) else retVal!!
 }
 
 @SuppressLint("Range")

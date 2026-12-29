@@ -46,24 +46,26 @@ class GifEncoder internal constructor(
 
     private val provider = GifBitmapProvider(bitmapPool)
 
-    fun encodeTransformedToStream(drawable: GifDrawable, os: OutputStream): Boolean {
+    fun encodeTransformedToStream(drawable: GifDrawable, os: OutputStream, shouldStop: () -> Boolean): Boolean {
         val transformation = drawable.frameTransformation
         val decoder = decodeHeaders(drawable.buffer)
         val encoder = factory.buildEncoder()
         if (!encoder.start(os)) {
             return false
         }
+        // loop as often as the source does; the encoder's default plays once
+        encoder.setRepeat(decoder.netscapeLoopCount)
 
         for (i in 0 until decoder.frameCount) {
+            if (shouldStop()) return false
             val currentFrame = decoder.nextFrame
             val transformedResource = getTransformedFrame(currentFrame, transformation, drawable)
             try {
+                // the encoder writes the delay along with the frame, so it has to be set first
+                encoder.setDelay(decoder.getDelay(decoder.currentFrameIndex))
                 if (!encoder.addFrame(transformedResource.get())) {
                     return false
                 }
-                val currentFrameIndex = decoder.currentFrameIndex
-                val delay = decoder.getDelay(currentFrameIndex)
-                encoder.setDelay(delay)
 
                 decoder.advance()
             } finally {

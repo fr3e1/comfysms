@@ -18,6 +18,8 @@
  */
 package dev.octoshrimpy.quik.receiver
 
+import timber.log.Timber
+import dev.octoshrimpy.quik.manager.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +36,7 @@ class RemoteMessagingReceiver : BroadcastReceiver() {
     @Inject lateinit var conversationRepo: ConversationRepository
     @Inject lateinit var markRead: MarkRead
     @Inject lateinit var messageRepo: MessageRepository
+    @Inject lateinit var notificationManager: NotificationManager
     @Inject lateinit var sendNewMessage: SendNewMessage
     @Inject lateinit var subscriptionManager: SubscriptionManagerCompat
 
@@ -49,17 +52,43 @@ class RemoteMessagingReceiver : BroadcastReceiver() {
         val lastMessage = messageRepo.getMessages(threadId).lastOrNull()
         val conversation = conversationRepo.getConversation(threadId)
 
+        val addresses = conversation?.recipients?.map { it.address }
+        val body = remoteInput.getCharSequence("body")?.toString()
+        if (addresses == null || body == null) {
+            Timber.e("no conversation or text for the reply in thread $threadId")
+            return
+        }
+        val subId = subscriptionManager.activeSubscriptionInfoList
+            .firstOrNull { it.subscriptionId == lastMessage?.subId }
+            ?.subscriptionId ?: -1
+
         val pendingRepository = goAsync()
-        sendNewMessage.execute(
-            SendNewMessage.Params(
-                subscriptionManager.activeSubscriptionInfoList
-                    .firstOrNull { it.subscriptionId == lastMessage?.subId }
-                    ?.subscriptionId ?: -1,
-                0,
-                conversation?.recipients?.map { it.address } ?: return,
-                remoteInput.getCharSequence("body").toString(),
-                conversation.sendAsGroup
-            )
-        ) { pendingRepository.finish() }
+        sendNewMessage.executeWithResult(
+            SendNewMessage.Params(subId, 0, addresses, body, conversation.sendAsGroup),
+            { pendingRepository.finish() },
+            {
+                keepUnsentReply(conversationRepo, notificationManager, threadId, body)
+                pendingRepository.finish()
+            }
+        )
+    }
+}
+
+/** The draft holding both texts: an unsent reply never replaces what was already typed. */
+internal fun mergedDraft(draft: String?, reply: String): String =
+    if (draft.isNullOrEmpty()) reply else "$draft\n$reply"
+
+/** A reply that could not be stored as a message is added to the thread's draft and reported. */
+internal fun keepUnsentReply(
+    conversationRepo: ConversationRepository,
+    notificationManager: NotificationManager,
+    threadId: Long,
+    body: String
+) {
+    try {
+        conversationRepo.saveDraft(threadId, mergedDraft(conversationRepo.getConversation(threadId)?.draft, body))
+        notificationManager.notifyReplyFailed(threadId)
+    } catch (e: Exception) {
+        Timber.e(e, "couldn't keep the unsent reply for thread $threadId")
     }
 }

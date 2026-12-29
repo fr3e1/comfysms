@@ -164,8 +164,7 @@
                         android:autoLink="email|phone|web"
                         android:background="@drawable/message_only"
                         android:gravity="start|center_vertical"
-                        android:minHeight="36dp"
-                        android:textIsSelectable="true" />
+                        android:minHeight="36dp" />
 
                     <LinearLayout
                         android:id="@+id/reactions"
@@ -181,6 +180,7 @@
                             android:id="@+id/reactionText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
                             android:background="@drawable/message_only"
                             android:backgroundTint="?android:attr/colorBackground"
                             android:elevation="2dp"

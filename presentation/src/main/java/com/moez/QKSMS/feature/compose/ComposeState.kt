@@ -19,6 +19,7 @@
 package dev.octoshrimpy.quik.feature.compose
 
 import dev.octoshrimpy.quik.compat.SubscriptionInfoCompat
+import dev.octoshrimpy.quik.media.MediaPrepareEvent
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.Conversation
 import dev.octoshrimpy.quik.model.Message
@@ -52,4 +53,8 @@ data class ComposeState(
     val recipientCount: Int = 1,
     val audioMsgRecording: Boolean = false,
     val saveDraft: Boolean = true,
+    val selectedMessagesHaveDownload: Boolean = false,
+    val preparing: MediaPrepareEvent.Progress? = null,
+    val storing: Boolean = false,
+    val copyingKeyboard: Boolean = false,
 )

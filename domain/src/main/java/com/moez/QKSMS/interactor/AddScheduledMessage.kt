@@ -18,14 +18,13 @@
  */
 package dev.octoshrimpy.quik.interactor
 
-import android.annotation.SuppressLint
+import java.io.File
+import dev.octoshrimpy.quik.util.ScheduledFiles
+import dev.octoshrimpy.quik.util.ScheduledSendState
 import android.content.Context
 import android.net.Uri
-import androidx.core.net.toUri
 import dev.octoshrimpy.quik.extensions.getName
-import dev.octoshrimpy.quik.extensions.getResourceBytes
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
-import dev.octoshrimpy.quik.util.Constants
 import dev.octoshrimpy.quik.util.FileUtils
 import io.reactivex.Flowable
 import io.realm.RealmList
@@ -48,51 +47,48 @@ class AddScheduledMessage @Inject constructor(
         val conversationId: Long
     )
 
-    @SuppressLint("Range")
-    override fun buildObservable(params: Params): Flowable<*> {
-        // have to 3-step save scheduled message
-        return Flowable.just(params)
-            .map {  // step 1 - save, without attachments, to db to get primary key id which is
-                    // needed for building the save file location dir name in step 2
-                scheduledMessageRepo.saveScheduledMessage(
-                    it.date,
-                    it.subId,
-                    it.recipients,
-                    it.sendAsGroup,
-                    it.body,
-                    listOf(),
-                    it.conversationId
-                )
+    override fun buildObservable(params: Params): Flowable<*> =
+        Flowable.fromCallable { save(params) }
+            .flatMap {
+                // the message is saved: a problem arming alarms must not be reported as "not scheduled"
+                Flowable.defer { updateScheduledMessageAlarms.buildObservable(Unit) }
+                    .cast(Any::class.java)
+                    .onErrorResumeNext(Flowable.empty())
             }
-            .map { scheduledMessage ->
-                // step 2 - copy attachments to app local storage
-                scheduledMessage.attachments = RealmList(
-                    *params.attachments.map { attachmentUri ->
-                        try {
-                            // get filename of input uri or use random uuid on fail to get
-                            val filename = FileNames.sanitize(attachmentUri.getName(context))
 
-                            val (localUri, e) = FileUtils.createAndWrite(
-                                context,
-                                FileUtils.Location.Files,  // files dir so not deleted if app cache wiped by user
-                                "${Constants.SCHEDULED_MESSAGE_FILE_PREFIX}-${scheduledMessage.id}/" +
-                                                    "${UUID.randomUUID()}/${filename}",
-                                "",
-                                attachmentUri.getResourceBytes(context)
-                            )
-                            if (e is Exception)
-                                throw e
-
-                            localUri.toString()
-                        } catch (e: Exception) {
-                            attachmentUri.toString()  // on any error, use original uri string
-                        }
-                    }.toTypedArray()
-                )
-
-                // step 3 - update scheduled message with new attachment uris
-                scheduledMessageRepo.updateScheduledMessage(scheduledMessage)
+    /** Saves the message with its own copies of the attachments, or nothing at all. */
+    private fun save(params: Params) {
+        // saved first without attachments: the id names the directory they are copied into
+        val message = synchronized(ScheduledSendState.LOCK) {
+            scheduledMessageRepo.saveScheduledMessage(
+                params.date,
+                params.subId,
+                params.recipients,
+                params.sendAsGroup,
+                params.body,
+                listOf(),
+                params.conversationId
+            ).also { // a marker left under this id belongs to an older message
+                ScheduledSendState(scheduledMessageRepo, context.filesDir).release(it.id)
             }
-            .flatMap { updateScheduledMessageAlarms.buildObservable(Unit) }
+        }
+        val copies = mutableListOf<File>()
+        try {
+            params.attachments.forEach { uri ->
+                // files dir, so not deleted if the app cache is wiped by the user
+                val target = File(
+                    context.filesDir,
+                    "${ScheduledFiles.dirName(message.id)}/${UUID.randomUUID()}/${FileNames.sanitize(uri.getName(context))}"
+                )
+                copies.add(target)
+                FileUtils.copyChecked({ context.contentResolver.openInputStream(uri) }, target)
+            }
+            message.attachments = RealmList(*copies.map { Uri.fromFile(it).toString() }.toTypedArray())
+            scheduledMessageRepo.updateScheduledMessage(message)
+        } catch (e: Throwable) {
+            FileUtils.deleteCopies(copies)
+            scheduledMessageRepo.claimScheduledMessage(message.id) // removes the row right away
+            throw e
+        }
     }
 }

@@ -28,6 +28,7 @@ import dev.octoshrimpy.quik.common.base.QkView
 import dev.octoshrimpy.quik.common.widget.MicInputCloudView
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionTap
+import dev.octoshrimpy.quik.media.MediaProblem
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.model.Recipient
 import io.reactivex.Observable
@@ -56,6 +57,8 @@ interface ComposeView : QkView<ComposeState> {
     val cancelDelayedIntent: Subject<Long>
     val sendDelayedNowIntent: Subject<Long>
     val resendIntent: Subject<Long>
+    val downloadRetryIntent: Subject<Long>
+    val cancelPreparingIntent: Observable<*>
     val attachmentDeletedIntent: Subject<Attachment>
     val textChangedIntent: Observable<CharSequence>
     val attachIntent: Observable<Unit>
@@ -117,4 +120,6 @@ interface ComposeView : QkView<ComposeState> {
     fun showReactionFeedback(kind: ReactionFeedback.Kind, targetMessageId: Long, delayMs: Int)
     fun startSpeechRecognition()
     fun focusMessage()
+    fun isClosing(): Boolean
+    fun showMediaProblem(problem: MediaProblem)
 }

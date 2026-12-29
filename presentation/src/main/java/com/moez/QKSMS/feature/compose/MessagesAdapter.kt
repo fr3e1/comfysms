@@ -23,12 +23,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
-import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import android.text.style.StyleSpan
 import android.text.style.URLSpan
@@ -50,7 +48,6 @@ import dev.octoshrimpy.quik.common.bubble.BubbleDrawableFactory
 import dev.octoshrimpy.quik.common.bubble.BubbleShapeSpec
 import dev.octoshrimpy.quik.common.motion.Motion
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
-import dev.octoshrimpy.quik.common.motion.animateAppear
 import dev.octoshrimpy.quik.common.motion.morphIn
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
@@ -67,6 +64,7 @@ import dev.octoshrimpy.quik.extensions.isText
 import dev.octoshrimpy.quik.extensions.joinTo
 import dev.octoshrimpy.quik.extensions.truncateWithEllipses
 import dev.octoshrimpy.quik.feature.compose.BubbleUtils.canGroup
+import dev.octoshrimpy.quik.feature.compose.media.MediaText
 import dev.octoshrimpy.quik.feature.chatbackground.BubblePair
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.compose.part.PartsAdapter
@@ -79,6 +77,8 @@ import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.databinding.MessageListItemInBinding
 import dev.octoshrimpy.quik.databinding.MessageListItemOutBinding
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
+import dev.octoshrimpy.quik.media.MmsSendError
 import dev.octoshrimpy.quik.reaction.ReactionPolicy
 import dev.octoshrimpy.quik.reaction.ReactionSender
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
@@ -115,6 +115,8 @@ class MessagesAdapter @Inject constructor(
     companion object {
         private const val VIEW_TYPE_MESSAGE_IN = 0
         private const val VIEW_TYPE_MESSAGE_OUT = 1
+        // incoming layout; its own type so its body listeners never reach a recycled ordinary bubble
+        private const val VIEW_TYPE_MESSAGE_DOWNLOAD = 2
 
         private const val MAX_MESSAGE_DISPLAY_LENGTH = 5000
     }
@@ -125,6 +127,7 @@ class MessagesAdapter @Inject constructor(
     val cancelSendingClicks: Subject<Long> = PublishSubject.create()
     val sendNowClicks: Subject<Long> = PublishSubject.create()
     val resendClicks: Subject<Long> = PublishSubject.create()
+    val downloadRetryClicks: Subject<Long> = PublishSubject.create()
     val partContextMenuRegistrar: Subject<View> = PublishSubject.create()
     val reactionClicks: Subject<Long> = PublishSubject.create()
     val reactionRequests: Subject<ReactionRequest> = PublishSubject.create()
@@ -178,8 +181,6 @@ class MessagesAdapter @Inject constructor(
 
     // layout defaults, captured before the first override so a recycled view can go back to them
     private var defaultOutTextColors: ColorStateList? = null
-    private var defaultOutLinkColors: ColorStateList? = null
-    private var defaultInLinkColors: ColorStateList? = null
 
     /** Sets the conversation whose background and matched bubble colours the list follows (0 = global). */
     fun setChatThreadId(threadId: Long) {
@@ -203,7 +204,7 @@ class MessagesAdapter @Inject constructor(
     private var firstDataIds: Set<Long>? = null
     private val animatedIds = HashSet<Long>()
     private var animationThreadId: Long? = null
-    private val appearingViews = java.util.WeakHashMap<View, Long>()
+    private val appearAnimator = RowAppearAnimator()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QkViewHolder {
         // Use the parent's context to inflate the layout, otherwise link clicks will crash the app
@@ -242,41 +243,59 @@ class MessagesAdapter @Inject constructor(
 
         return QkViewHolder(view).apply {
             view.setOnClickListener {
-                getItem(adapterPosition)?.let {
-                    when (toggleSelection(it.id, false)) {
-                        true -> view.isActivated = isSelected(it.id)
-                        false -> {
-                            expanded[it.id] = MessageDecorations.nextExpanded(
-                                prefs.timestampMode.get(),
-                                timestampVisible = timestamp.visibility == View.VISIBLE,
-                                statusVisible = status.visibility == View.VISIBLE
-                            )
-                            notifyItemChanged(adapterPosition)
-                        }
-                    }
+                if (!toggleIfSelecting(this)) getItem(adapterPosition)?.let {
+                    expanded[it.id] = MessageDecorations.nextExpanded(
+                        prefs.timestampMode.get(),
+                        timestampVisible = timestamp.visibility == View.VISIBLE,
+                        statusVisible = status.visibility == View.VISIBLE
+                    )
+                    notifyItemChanged(adapterPosition)
                 }
             }
-            view.setOnLongClickListener {
-                getItem(adapterPosition)?.let {
-                    val before = selectedCount
-                    toggleSelection(it.id)
-                    view.isActivated = isSelected(it.id)
 
-                    val eligible = ReactionPolicy.canReact(
-                        true, ReactionPolicy.candidateOf(it), System.currentTimeMillis()
-                    )
-                    if (ReactionBarTrigger.shouldShow(
-                            before, selectedCount, isSelected(it.id), prefs.reactionsEnabled.get(), eligible
-                        )) {
-                        val ownEmoji = it.emojiReactions
-                            .firstOrNull { reaction -> reaction.senderAddress == EmojiReaction.SELF_ADDRESS }
-                            ?.emoji
-                        reactionRequests.onNext(ReactionRequest(it.id, body, ownEmoji))
-                    }
-                }
-                true
+            // links are opened by our movement method only, so a hold or a selecting tap cannot open one
+            body.linksClickable = false
+            body.movementMethod = MessageLinkMovementMethod { selectedCount > 0 }
+            body.setOnClickListener { toggleIfSelecting(this) }
+
+            // children that take touches would otherwise swallow the row's long press
+            listOf(view, body, view.findViewById(R.id.reactionText)).forEach {
+                it.setOnLongClickListener { onMessageLongClick(this) }
             }
         }
+    }
+
+    /** While messages are selected a tap anywhere on a message toggles it. */
+    private fun toggleIfSelecting(holder: QkViewHolder): Boolean {
+        val id = getItem(holder.adapterPosition)?.id ?: return false
+        if (!toggleSelection(id, false)) return false
+        holder.itemView.isActivated = isSelected(id)
+        return true
+    }
+
+    /** Returns false, leaving the press to the attachment's context menu, only if asked and already selected. */
+    private fun onMessageLongClick(holder: QkViewHolder, menuIfSelected: Boolean = false): Boolean {
+        val message = getItem(holder.adapterPosition) ?: return true
+        if (menuIfSelected && isSelected(message.id)) return false
+
+        val before = selectedCount
+        toggleSelection(message.id)
+        holder.itemView.isActivated = isSelected(message.id)
+
+        val eligible = ReactionPolicy.canReact(
+            true, ReactionPolicy.candidateOf(message), System.currentTimeMillis()
+        )
+        if (ReactionBarTrigger.shouldShow(
+                before, selectedCount, isSelected(message.id), prefs.reactionsEnabled.get(), eligible
+            )) {
+            val ownEmoji = message.emojiReactions
+                .firstOrNull { reaction -> reaction.senderAddress == EmojiReaction.SELF_ADDRESS }
+                ?.emoji
+            val body = holder.itemView.findViewById<View>(R.id.body)
+            val anchor = if (body.visibility == View.VISIBLE) body else holder.itemView.findViewById(R.id.parts)
+            reactionRequests.onNext(ReactionRequest(message.id, anchor, ownEmoji))
+        }
+        return true
     }
 
     override fun onBindViewHolder(holder: QkViewHolder, position: Int) {
@@ -337,6 +356,9 @@ class MessagesAdapter @Inject constructor(
             // bind the cancelFrame (cancel button) and send now button
             val isCancellable = message.isSending() && message.date > System.currentTimeMillis()
 
+            // the two buttons sit on the body's row: without text (photo only) it must keep its height for them
+            binding.bodyBox.minimumHeight = if (isCancellable) 36.dpToPx(context) else 0
+
             if (isCancellable) {
                 binding.cancelFrame.visibility = View.VISIBLE
                 binding.sendNowIcon.visibility = View.VISIBLE
@@ -380,22 +402,15 @@ class MessagesAdapter @Inject constructor(
             body.apply {
                 if (defaultOutTextColors == null) {
                     defaultOutTextColors = textColors
-                    defaultOutLinkColors = linkTextColors
                 }
                 if (BubbleFills.forcesTextColor(matched, prefs.bubbleOutColor.get())) {
                     setTextColor(BubbleColors.textColor(bubbleFill))
-                    if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
-                    else setLinkTextColor(defaultOutLinkColors)
                 } else {
                     setTextColor(defaultOutTextColors)
-                    setLinkTextColor(defaultOutLinkColors)
                 }
+                // links take the text colour (they are underlined): an accent can vanish on a bubble
+                setLinkTextColor(textColors)
                 highlightColor = theme.theme.withAlpha(0x5d)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    textSelectHandle?.setTint(theme.theme.withAlpha(0xad))
-                    textSelectHandleLeft?.setTint(theme.theme.withAlpha(0xad))
-                    textSelectHandleRight?.setTint(theme.theme.withAlpha(0xad))
-                }
             }
         } else {
             val binding = MessageListItemInBinding.bind(holder.itemView)
@@ -423,18 +438,9 @@ class MessagesAdapter @Inject constructor(
             }
 
             body.apply {
-                if (defaultInLinkColors == null) {
-                    defaultInLinkColors = linkTextColors
-                }
                 setTextColor(BubbleColors.textColor(bubbleFill))
-                if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
-                else setLinkTextColor(defaultInLinkColors)
+                setLinkTextColor(textColors)
                 highlightColor = R.attr.bubbleColor.withAlpha(0x5d)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    textSelectHandle?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                    textSelectHandleLeft?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                    textSelectHandleRight?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                }
             }
         }
 
@@ -512,13 +518,7 @@ class MessagesAdapter @Inject constructor(
             Preferences.MESSAGE_LINK_HANDLING_BLOCK -> body.autoLinkMask = 0
             Preferences.MESSAGE_LINK_HANDLING_ASK -> {
                 //  manually handle link clicks if user has set to ask before opening links
-                body.apply {
-                    isClickable = false
-                    linksClickable = false
-                    movementMethod = LinkMovementMethod.getInstance()
-
-                    Linkify.addLinks(spanString, autoLinkMask)
-                }
+                Linkify.addLinks(spanString, body.autoLinkMask)
 
                 spanString.apply {
                     for (span in getSpans(0, length, URLSpan::class.java)) {
@@ -539,7 +539,6 @@ class MessagesAdapter @Inject constructor(
                     }
                 }
             }
-            else -> body.movementMethod = LinkMovementMethod.getInstance()
         }
 
         body.apply {
@@ -575,45 +574,59 @@ class MessagesAdapter @Inject constructor(
             this.theme = theme
             setData(message, previous, next, holder, audioState)
             contextMenuValue = message.id
-            clicks.subscribe(partClicks)    // part clicks gets passed back to compose view model
+            onLongClick = { menuIfSelected -> onMessageLongClick(holder, menuIfSelected) }
+            onFileClick = { toggleIfSelecting(holder) }
+            // part clicks gets passed back to compose view model
+            clicks.filter { !toggleIfSelecting(holder) }.subscribe(partClicks)
         }
 
-        showEmojiReactions(reactions, reactionText, message)
+        showEmojiReactions(holder, reactions, reactionText, message)
+
+        bindDownloadState(holder.itemView, body, parts, message)
 
         bindAppearAnimation(holder.itemView, message, position)
     }
 
+    /** A received MMS without content: the bubble says where the download stands; failed ones retry on tap. */
+    private fun bindDownloadState(item: View, body: TextView, parts: View, message: Message) {
+        val state = message.mediaDownloadState()
+        val text = MediaText.download(state) ?: return
+
+        parts.visibility = View.GONE
+        body.setText(text)
+        body.visibility = View.VISIBLE
+        body.setOnClickListener {
+            if (state == MmsDownloadPolicy.State.FAILED && selectedCount == 0) downloadRetryClicks.onNext(message.id)
+            else item.performClick()
+        }
+    }
+
     /**
      * Animates a message that arrived after the first data set and sits at the end of the list, once.
-     * Every other bind (including recycled views) is put back to its resting state.
+     * The row's own View.animate() belongs to the ItemAnimator and is never touched here.
      */
     private fun bindAppearAnimation(view: View, message: Message, position: Int) {
         val isNew = firstDataIds?.contains(message.id) == false &&
                 position == itemCount - 1 &&
                 animatedIds.add(message.id)
 
-        when {
-            isNew -> {
-                appearingViews[view] = message.id
-                if (message.isMe())
-                    view.animateAppear(motionPolicy, Motion.SEND_TRANSLATE_DP, Motion.SEND_START_SCALE)
-                else
-                    view.animateAppear(motionPolicy, Motion.RECEIVE_TRANSLATE_DP)
-            }
-            // a rebind of the message whose appear animation is running must not cancel it
-            appearingViews[view] == message.id -> Unit
-            view.alpha != 1f || view.translationY != 0f || view.scaleX != 1f || view.scaleY != 1f -> {
-                appearingViews.remove(view)
-                view.animate().cancel()
-                view.alpha = 1f
-                view.translationY = 0f
-                view.scaleX = 1f
-                view.scaleY = 1f
-            }
+        if (!isNew || !motionPolicy.enabled()) {
+            appearAnimator.bind(view, message.id)
+            return
         }
+
+        val isMe = message.isMe()
+        appearAnimator.start(
+            view,
+            message.id,
+            translateYPx = (if (isMe) Motion.SEND_TRANSLATE_DP else Motion.RECEIVE_TRANSLATE_DP) *
+                    view.resources.displayMetrics.density,
+            startScale = if (isMe) Motion.SEND_START_SCALE else 1f,
+            durationMillis = motionPolicy.duration(Motion.DURATION_MEDIUM)
+        )
     }
 
-    private fun showEmojiReactions(reactionsContainer: View, reactionTextView: TextView, message: Message) {
+    private fun showEmojiReactions(holder: QkViewHolder, reactionsContainer: View, reactionTextView: TextView, message: Message) {
         val reactions = message.emojiReactions.filter { ReactionSender.isDisplayed(it.senderAddress) }
         val hasReactions = reactions.isNotEmpty()
 
@@ -630,7 +643,9 @@ class MessagesAdapter @Inject constructor(
 
             val previousText = shownChipText.put(message.id, reactionText)
             reactionTextView.text = reactionText
-            reactionTextView.setOnClickListener { reactionClicks.onNext(message.id) }
+            reactionTextView.setOnClickListener {
+                if (!toggleIfSelecting(holder)) reactionClicks.onNext(message.id)
+            }
             reactionsContainer.setVisible(true)
             if (previousText != null && previousText != reactionText) reactionsContainer.morphIn(motionPolicy)
         } else {
@@ -659,7 +674,7 @@ class MessagesAdapter @Inject constructor(
                     R.string.message_status_delivered,
                     dateFormatter.getTimestamp(message.dateSent)
                 )
-                message.isFailedMessage() -> context.getString(R.string.message_status_failed)
+                message.isFailedMessage() -> failedStatus(message)
                 bodyTextTruncated -> context.getString(R.string.message_body_too_long_to_display)
                 (!message.isMe() && (conversation?.recipients?.size ?: 0) > 1) ->
                     // incoming group message
@@ -692,12 +707,20 @@ class MessagesAdapter @Inject constructor(
         }
     }
 
+    private fun failedStatus(message: Message): String {
+        val reason = if (message.isMms())
+            MediaText.sendError(MmsSendError.kindOf(true, message.errorCode)) else null
+        return if (reason == null) context.getString(R.string.message_status_failed)
+        else context.getString(R.string.comfy_send_error_retry_suffix, context.getString(reason))
+    }
+
     override fun getItemId(position: Int): Long {
         return getItem(position)?.id ?: -1
     }
 
     override fun getItemViewType(position: Int): Int {
         val message = getItem(position) ?: return -1
+        if (message.mediaDownloadState() != MmsDownloadPolicy.State.NONE) return VIEW_TYPE_MESSAGE_DOWNLOAD
         return when (message.isMe()) {
             true -> VIEW_TYPE_MESSAGE_OUT
             false -> VIEW_TYPE_MESSAGE_IN

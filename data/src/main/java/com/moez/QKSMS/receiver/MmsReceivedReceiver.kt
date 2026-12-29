@@ -39,7 +39,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Parcelable
-import android.telephony.SmsManager
+import androidx.work.BackoffPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
@@ -50,39 +51,57 @@ import com.klinker.android.send_message.MmsReceivedReceiver.EXTRA_URI
 import com.klinker.android.send_message.MmsReceivedReceiver.SUBSCRIPTION_ID
 import com.klinker.android.send_message.Utils
 import dev.octoshrimpy.quik.worker.ReceiveMmsWorker
+import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_ATTEMPT
 import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_EXTRA_FILE_PATH
 import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_EXTRA_LOCATION_URL
-import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_EXTRA_MMS_HTTP_STATUS
 import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_EXTRA_URI
+import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_RESULT_CODE
 import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_SUBSCRIPTION_ID
 import timber.log.Timber
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 class MmsReceivedReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        Timber.v("mms downloaded. create worker to process")
+    companion object {
+        const val EXTRA_ATTEMPT = "attempt"
+    }
 
-        // start worker with message id as param
-        WorkManager.getInstance(context).enqueue(
-            OneTimeWorkRequestBuilder<ReceiveMmsWorker>()
-                .setInputData(
-                    workDataOf(
-                        INPUT_DATA_SUBSCRIPTION_ID to intent.getIntExtra(
-                            SUBSCRIPTION_ID,
-                            Utils.getDefaultSubscriptionId()
-                        ),
-                        INPUT_DATA_EXTRA_FILE_PATH to intent.getStringExtra(EXTRA_FILE_PATH),
-                        INPUT_DATA_EXTRA_LOCATION_URL to intent.getStringExtra(EXTRA_LOCATION_URL),
-                        INPUT_DATA_EXTRA_MMS_HTTP_STATUS to intent.getIntExtra(
-                            SmsManager.EXTRA_MMS_HTTP_STATUS,
-                            0
-                        ),
-                        INPUT_DATA_EXTRA_URI to
-                                (intent.getParcelableExtra<Parcelable>(EXTRA_URI) as Uri?)?.toString()
-                    )
+    override fun onReceive(context: Context, intent: Intent) {
+        Timber.v("mms download finished. create worker to process")
+
+        val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
+        if (filePath.isNullOrEmpty()) {
+            Timber.e("mms download result without a file")
+            return
+        }
+
+        val request = OneTimeWorkRequestBuilder<ReceiveMmsWorker>()
+            .setInputData(
+                workDataOf(
+                    INPUT_DATA_SUBSCRIPTION_ID to intent.getIntExtra(
+                        SUBSCRIPTION_ID,
+                        Utils.getDefaultSubscriptionId()
+                    ),
+                    INPUT_DATA_EXTRA_FILE_PATH to filePath,
+                    INPUT_DATA_EXTRA_LOCATION_URL to intent.getStringExtra(EXTRA_LOCATION_URL),
+                    INPUT_DATA_EXTRA_URI to
+                            (intent.getParcelableExtra<Parcelable>(EXTRA_URI) as Uri?)?.toString(),
+                    INPUT_DATA_RESULT_CODE to resultCode,
+                    INPUT_DATA_ATTEMPT to intent.getIntExtra(EXTRA_ATTEMPT, 1)
                 )
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .build()
-        )
+            )
+            // grows to hours, for a message that waits for free space
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+
+        // stay alive until the work is on disk
+        val pendingResult = goAsync()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(File(filePath).name, ExistingWorkPolicy.KEEP, request)
+            .result
+            .addListener({ pendingResult?.finish() }, Executor { it.run() })
     }
 
 }

@@ -18,6 +18,9 @@
  */
 package dev.octoshrimpy.quik.service
 
+import timber.log.Timber
+import dev.octoshrimpy.quik.receiver.keepUnsentReply
+import dev.octoshrimpy.quik.manager.NotificationManager
 import android.app.IntentService
 import android.content.Intent
 import android.net.Uri
@@ -30,6 +33,7 @@ import javax.inject.Inject
 class HeadlessSmsSendService : IntentService("HeadlessSmsSendService") {
     @Inject lateinit var conversationRepo: ConversationRepository
     @Inject lateinit var sendNewMessage: SendNewMessage
+    @Inject lateinit var notificationManager: NotificationManager
 
     override fun onHandleIntent(intent: Intent?) {
         if (intent?.action != TelephonyManager.ACTION_RESPOND_VIA_MESSAGE) return
@@ -38,11 +42,23 @@ class HeadlessSmsSendService : IntentService("HeadlessSmsSendService") {
         intent.extras?.getString(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { body ->
             val recipients = intent.data?.let(::getRecipients)?.split(";") ?: return@let
 
-            val conversation = conversationRepo.getOrCreateConversation(recipients)
+            val conversation = try {
+                conversationRepo.getOrCreateConversation(recipients)
+            } catch (e: Exception) {
+                Timber.e(e, "no conversation for the quick response")
+                null
+            }
 
-            sendNewMessage.execute(SendNewMessage.Params(
-                -1, 0, recipients, body, conversation?.sendAsGroup ?: false
-            ))
+            sendNewMessage.executeWithResult(
+                SendNewMessage.Params(-1, 0, recipients, body, conversation?.sendAsGroup ?: false),
+                {},
+                {
+                    // without a conversation there is no thread to keep a draft in
+                    conversation?.id?.let { threadId ->
+                        keepUnsentReply(conversationRepo, notificationManager, threadId, body)
+                    }
+                }
+            )
         }
     }
 

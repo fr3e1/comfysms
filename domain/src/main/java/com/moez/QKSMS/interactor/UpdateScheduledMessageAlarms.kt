@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import dev.octoshrimpy.quik.util.tryOrNull
 import dev.octoshrimpy.quik.manager.AlarmManager
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
 import io.reactivex.Flowable
@@ -29,16 +30,36 @@ class UpdateScheduledMessageAlarms @Inject constructor(
     private val sendScheduledMessage: SendScheduledMessage
 ) : Interactor<Unit>() {
 
-    override fun buildObservable(params: Unit): Flowable<*> {
-        return Flowable.just(params)
-                .map { scheduledMessageRepo.getScheduledMessages() } // Get all the scheduled messages
-                .map { it.map { message -> Pair(message.id, message.date) } } // Map the data we need out of Realm
-                .flatMap { messages -> Flowable.fromIterable(messages) } // Turn the list into a stream
-                .doOnNext { (id, date) ->
-                    alarmManager.setAlarm(date, alarmManager.getScheduledMessageIntent(id)) // Create alarm
+    companion object {
+        /**
+         * Arms the alarm of every (id, date) row, then sends the past-due ones one after the other.
+         * One row's failure never stops another.
+         */
+        fun armThenSend(
+            rows: List<Pair<Long, Long>>, now: Long, arm: (id: Long, date: Long) -> Unit, send: (Long) -> Flowable<*>
+        ): Flowable<Any> {
+            rows.forEach { (id, date) -> tryOrNull(true) { arm(id, date) } }
+
+            return Flowable.fromIterable(rows.filter { (_, date) -> date < now })
+                .concatMap { (id, _) ->
+                    Flowable.defer { send(id) }
+                        .cast(Any::class.java)
+                        .onErrorResumeNext(Flowable.empty())
                 }
-                .filter { (_, date) -> date < System.currentTimeMillis() } // Filter messages that should have already been sent
-                .flatMap { (id, _) -> sendScheduledMessage.buildObservable(id) } // Send them
+        }
     }
+
+    override fun buildObservable(params: Unit): Flowable<*> =
+        Flowable.just(params)
+            .map { scheduledMessageRepo.getScheduledMessages().map { Pair(it.id, it.date) } }
+            .flatMap { rows ->
+                armThenSend(
+                    // failed or interrupted sends wait for the user
+                    rows.filterNot { (id, _) -> sendScheduledMessage.holdBack(id) },
+                    System.currentTimeMillis(),
+                    { id, date -> alarmManager.setAlarm(date, alarmManager.getScheduledMessageIntent(id)) },
+                    sendScheduledMessage::buildObservable
+                )
+            }
 
 }

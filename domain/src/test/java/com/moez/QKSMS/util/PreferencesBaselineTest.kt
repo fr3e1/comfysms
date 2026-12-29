@@ -33,6 +33,13 @@ class PreferencesBaselineTest {
     private val source = File("src/main/java/com/moez/QKSMS/util/Preferences.kt")
     private val golden = File("src/test/resources/prefs-baseline-7f8b3371.txt")
 
+    /** Baseline lines changed on purpose, old to new. ADR-063: the MMS size limit defaults to "Automatic". */
+    private val intendedChanges = mapOf("Integer|mmsSize|, 300" to "Integer|mmsSize|, -1")
+
+    /** The baseline as the current source should read it. */
+    private fun expectedBaseline(): List<String> =
+        golden.readLines().filter { it.isNotEmpty() }.map { intendedChanges[it] ?: it }
+
     private val perThreadPrefixes = listOf(
         "theme_", "notifications_", "notification_previews_", "wake_", "vibration", "ringtone_"
     )
@@ -54,14 +61,19 @@ class PreferencesBaselineTest {
     @Test
     fun everyBaselineLineIsUnchangedInCurrentSource() {
         val current = extract(source.readText()).toSet()
-        val missing = golden.readLines().filter { it.isNotEmpty() && it !in current }
+        val missing = expectedBaseline().filter { it !in current }
         assertTrue("Changed or removed upstream preferences: $missing", missing.isEmpty())
     }
 
     @Test
+    fun intendedChangesNameRealBaselineLines() {
+        assertTrue(golden.readLines().containsAll(intendedChanges.keys))
+    }
+
+    @Test
     fun newKeysDoNotCollideWithBaselineKeysOrPerThreadPrefixes() {
-        val baselineKeys = golden.readLines().filter { it.isNotEmpty() }.map { it.split("|")[1] }.toSet()
-        val baselineLines = golden.readLines().filter { it.isNotEmpty() }.toSet()
+        val baselineKeys = expectedBaseline().map { it.split("|")[1] }.toSet()
+        val baselineLines = expectedBaseline().toSet()
         val added = extract(source.readText()).filter { it !in baselineLines }
         for (line in added) {
             val key = line.split("|")[1]
@@ -72,7 +84,7 @@ class PreferencesBaselineTest {
 
     @Test
     fun newPreferencesHaveTheContractKeysAndDefaults() {
-        val baseline = golden.readLines().filter { it.isNotEmpty() }.toSet()
+        val baseline = expectedBaseline().toSet()
         val added = extract(source.readText()).filter { it !in baseline }.toSet()
         val expectedM11 = setOf(
             "Integer|chatBackgroundDim|, 0",

@@ -30,10 +30,10 @@ class SendExistingMessage @Inject constructor(
     override fun buildObservable(params: Long): Flowable<Long> =
         Flowable.just(params)
             .doOnNext { messageId ->
-                val message = messageRepo.getMessage(messageId)
+                // the message may have been deleted since the retry was offered
+                val threadId = messageRepo.getMessage(messageId)?.threadId ?: return@doOnNext
                 messageRepo.sendMessage(messageId)
 
-                val threadId = message!!.threadId
                 notificationManager.cancel(threadId.toInt() + 100000)
             }
 }

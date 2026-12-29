@@ -761,7 +761,12 @@ public class PduPersister {
             throw new MmsException("Failed to persist part, return null.");
         }
 
-        persistData(part, res, contentType, preOpenedFiles);
+        try {
+            persistData(part, res, contentType, preOpenedFiles);
+        } catch (Throwable t) {
+            SqliteWrapper.delete(mContext, mContentResolver, res, null, null);
+            throw t;
+        }
         // After successfully store the data, we should update
         // the dataUri of the part.
         part.setDataUri(res);
@@ -1426,82 +1431,104 @@ public class PduPersister {
         // Sum up the total message size
         int messageSize = 0;
 
-        // Get body if the PDU is a RetrieveConf or SendReq.
-        if (pdu instanceof MultimediaMessagePdu) {
-            body = ((MultimediaMessagePdu) pdu).getBody();
-            // Start saving parts if necessary.
-            if (body != null) {
-                int partsNum = body.getPartsNum();
-                if (partsNum > 2) {
-                    // For a text-only message there will be two parts: 1-the SMIL, 2-the text.
-                    // Down a few lines below we're checking to make sure we've only got SMIL or
-                    // text. We also have to check then we don't have more than two parts.
-                    // Otherwise, a slideshow with two text slides would be marked as textOnly.
-                    textOnly = false;
-                }
-                for (int i = 0; i < partsNum; i++) {
-                    PduPart part = body.getPart(i);
-                    messageSize += part.getDataLength();
-                    persistPart(part, dummyId, preOpenedFiles);
-
-                    // If we've got anything besides text/plain or SMIL part, then we've got
-                    // an mms message with some other type of attachment.
-                    String contentType = getPartContentType(part);
-                    if (contentType != null && !ContentType.APP_SMIL.equals(contentType)
-                            && !ContentType.TEXT_PLAIN.equals(contentType)) {
+        Uri res = null;
+        try {
+            // Get body if the PDU is a RetrieveConf or SendReq.
+            if (pdu instanceof MultimediaMessagePdu) {
+                body = ((MultimediaMessagePdu) pdu).getBody();
+                // Start saving parts if necessary.
+                if (body != null) {
+                    int partsNum = body.getPartsNum();
+                    if (partsNum > 2) {
+                        // For a text-only message there will be two parts: 1-the SMIL, 2-the text.
+                        // Down a few lines below we're checking to make sure we've only got SMIL or
+                        // text. We also have to check then we don't have more than two parts.
+                        // Otherwise, a slideshow with two text slides would be marked as textOnly.
                         textOnly = false;
+                    }
+                    for (int i = 0; i < partsNum; i++) {
+                        PduPart part = body.getPart(i);
+                        messageSize += part.getDataLength();
+                        try {
+                            persistPart(part, dummyId, preOpenedFiles);
+                        } catch (MmsException | RuntimeException e) {
+                            // A received DRM part that can't be converted is left out, so that
+                            // the rest of the message is still stored. Anything else fails.
+                            if (msgType != PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF
+                                    || !DownloadDrmHelper.isDrmConvertNeeded(getPartContentType(part))) {
+                                throw e;
+                            }
+                            Timber.w("skipping a DRM part that can't be converted");
+                            continue;
+                        }
+
+                        // If we've got anything besides text/plain or SMIL part, then we've got
+                        // an mms message with some other type of attachment.
+                        String contentType = getPartContentType(part);
+                        if (contentType != null && !ContentType.APP_SMIL.equals(contentType)
+                                && !ContentType.TEXT_PLAIN.equals(contentType)) {
+                            textOnly = false;
+                        }
                     }
                 }
             }
-        }
-        // Record whether this mms message is a simple plain text or not. This is a hint for the
-        // UI.
-        // values.put(Mms.TEXT_ONLY, textOnly ? 1 : 0);
-        // The message-size might already have been inserted when parsing the
-        // PDU header. If not, then we insert the message size as well.
-        if (values.getAsInteger(Mms.MESSAGE_SIZE) == null) {
-            values.put(Mms.MESSAGE_SIZE, messageSize);
-        }
-
-        // insert only if it is a valid subscription id.
-        if (Settings.DEFAULT_SUBSCRIPTION_ID != subscriptionId && SubscriptionIdChecker.getInstance(mContext).canUseSubscriptionId()) {
-            values.put(Telephony.Mms.SUBSCRIPTION_ID, subscriptionId);
-        }
-
-        Uri res = null;
-        if (existingUri) {
-            res = uri;
-            SqliteWrapper.update(mContext, mContentResolver, res, values, null, null);
-        } else {
-            res = SqliteWrapper.insert(mContext, mContentResolver, uri, values);
-            if (res == null) {
-                throw new MmsException("persist() failed: return null.");
+            // Record whether this mms message is a simple plain text or not. This is a hint for the
+            // UI.
+            // values.put(Mms.TEXT_ONLY, textOnly ? 1 : 0);
+            // The message-size might already have been inserted when parsing the
+            // PDU header. If not, then we insert the message size as well.
+            if (values.getAsInteger(Mms.MESSAGE_SIZE) == null) {
+                values.put(Mms.MESSAGE_SIZE, messageSize);
             }
-            // Get the real ID of the PDU and update all parts which were
-            // saved with the dummy ID.
-            msgId = ContentUris.parseId(res);
-        }
 
-        values = new ContentValues(1);
-        values.put(Part.MSG_ID, msgId);
-        SqliteWrapper.update(mContext, mContentResolver,
-                             Uri.parse("content://mms/" + dummyId + "/part"),
-                             values, null, null);
-        // We should return the longest URI of the persisted PDU, for
-        // example, if input URI is "content://mms/inbox" and the _ID of
-        // persisted PDU is '8', we should return "content://mms/inbox/8"
-        // instead of "content://mms/8".
-        // FIXME: Should the MmsProvider be responsible for this???
-        if (!existingUri) {
-            res = Uri.parse(uri + "/" + msgId);
-        }
-
-        // Save address information.
-        for (int addrType : ADDRESS_FIELDS) {
-            EncodedStringValue[] array = addressMap.get(addrType);
-            if (array != null) {
-                persistAddress(msgId, addrType, array);
+            // insert only if it is a valid subscription id.
+            if (Settings.DEFAULT_SUBSCRIPTION_ID != subscriptionId && SubscriptionIdChecker.getInstance(mContext).canUseSubscriptionId()) {
+                values.put(Telephony.Mms.SUBSCRIPTION_ID, subscriptionId);
             }
+
+            if (existingUri) {
+                res = uri;
+                SqliteWrapper.update(mContext, mContentResolver, res, values, null, null);
+            } else {
+                res = SqliteWrapper.insert(mContext, mContentResolver, uri, values);
+                if (res == null) {
+                    throw new MmsException("persist() failed: return null.");
+                }
+                // Get the real ID of the PDU and update all parts which were
+                // saved with the dummy ID.
+                msgId = ContentUris.parseId(res);
+            }
+
+            values = new ContentValues(1);
+            values.put(Part.MSG_ID, msgId);
+            SqliteWrapper.update(mContext, mContentResolver,
+                                 Uri.parse("content://mms/" + dummyId + "/part"),
+                                 values, null, null);
+            // We should return the longest URI of the persisted PDU, for
+            // example, if input URI is "content://mms/inbox" and the _ID of
+            // persisted PDU is '8', we should return "content://mms/inbox/8"
+            // instead of "content://mms/8".
+            // FIXME: Should the MmsProvider be responsible for this???
+            if (!existingUri) {
+                res = Uri.parse(uri + "/" + msgId);
+            }
+
+            // Save address information.
+            for (int addrType : ADDRESS_FIELDS) {
+                EncodedStringValue[] array = addressMap.get(addrType);
+                if (array != null) {
+                    persistAddress(msgId, addrType, array);
+                }
+            }
+        } catch (Throwable t) {
+            // leave nothing half stored behind: parts first saved under the dummy id, then the row
+            SqliteWrapper.delete(mContext, mContentResolver,
+                    Uri.parse("content://mms/" + dummyId + "/part"), null, null);
+            if (!existingUri && res != null) {
+                SqliteWrapper.delete(mContext, mContentResolver,
+                        ContentUris.withAppendedId(Mms.CONTENT_URI, msgId), null, null);
+            }
+            throw t;
         }
 
         return res;
