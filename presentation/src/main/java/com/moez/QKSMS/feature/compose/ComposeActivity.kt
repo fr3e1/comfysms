@@ -34,6 +34,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.InputFilter
 import android.text.InputType
 import android.text.format.DateFormat
 import android.view.ContextMenu
@@ -89,6 +90,7 @@ import dev.octoshrimpy.quik.common.util.extensions.showKeyboard
 import dev.octoshrimpy.quik.common.widget.MicInputCloudView
 import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.feature.compose.editing.ChipsAdapter
+import dev.octoshrimpy.quik.feature.compose.media.MediaText
 import dev.octoshrimpy.quik.feature.chatbackground.ChatBackgroundRenderer
 import dev.octoshrimpy.quik.feature.contacts.ContactsActivity
 import dev.octoshrimpy.quik.model.Attachment
@@ -97,6 +99,9 @@ import dev.octoshrimpy.quik.feature.compose.reaction.ReactionFeedback
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionPickerDialog
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionRequest
 import dev.octoshrimpy.quik.feature.compose.reaction.ReactionTap
+import dev.octoshrimpy.quik.media.MediaPrepareEvent
+import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
@@ -145,6 +150,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     override val cancelDelayedIntent: Subject<Long> by lazy { messageAdapter.cancelSendingClicks }
     override val sendDelayedNowIntent: Subject<Long> by lazy { messageAdapter.sendNowClicks }
     override val resendIntent: Subject<Long> by lazy { messageAdapter.resendClicks }
+    override val downloadRetryIntent: Subject<Long> by lazy { messageAdapter.downloadRetryClicks }
+    override val cancelPreparingIntent: Observable<Unit> by lazy { binding.preparingBar.preparingCancel.clicks() }
     override val attachmentDeletedIntent: Subject<Attachment> by lazy { composeAttachmentAdapter.attachmentDeleted }
     override val textChangedIntent by lazy { binding.message.textChanges() }
     override val attachIntent: Observable<Unit> by lazy { Observable.merge(binding.attach.clicks(), binding.shadeBackground.clicks()) }
@@ -191,6 +198,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     override val recordAudioRecord: Subject<MicInputCloudView.ViewState> = PublishSubject.create()
 
     private var seekBarUpdater: Disposable? = null
+
+    // blocks edits while a message is being sent; disabling the field would close the keyboard
+    private val lockedFilter = InputFilter { _, _, _, dest, start, end -> dest.subSequence(start, end) }
 
     private val renderedThreadId: Subject<Long> = PublishSubject.create()
 
@@ -298,6 +308,11 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         viewModel.bindView(this)
 
         messageAdapter.reactionRequests
+            // a message whose media has not arrived can't be reacted to
+            .filter { request ->
+                messageAdapter.data?.second?.where()?.equalTo("id", request.messageId)?.findFirst()
+                    ?.mediaDownloadState() == MmsDownloadPolicy.State.NONE
+            }
             .autoDisposable(scope())
             .subscribe { showReactionBar(it) }
 
@@ -589,7 +604,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             return
         }
 
-        backCallback.isEnabled = state.selectedMessages > 0
+        val canCancel = state.preparing != null && !state.storing
+        backCallback.isEnabled = state.selectedMessages > 0 || canCancel
 
         threadId.onNext(state.threadId)
         renderedThreadId.onNext(state.threadId)
@@ -620,12 +636,17 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         binding.toolbar.menu.findItem(R.id.info)?.isVisible = !state.editingMode && state.selectedMessages == 0
                 && state.query.isEmpty()
         binding.toolbar.menu.findItem(R.id.copy)?.isVisible =
-            !state.editingMode && state.selectedMessages > 0 && state.selectedMessagesHaveText
+            !state.editingMode && state.selectedMessages > 0 && state.selectedMessagesHaveText &&
+                    !state.selectedMessagesHaveDownload
         binding.toolbar.menu.findItem(R.id.share)?.isVisible =
-            !state.editingMode && state.selectedMessages > 0 && state.selectedMessagesHaveText
+            !state.editingMode && state.selectedMessages > 0 && state.selectedMessagesHaveText &&
+                    !state.selectedMessagesHaveDownload
         binding.toolbar.menu.findItem(R.id.details)?.isVisible = !state.editingMode && state.selectedMessages == 1
-        binding.toolbar.menu.findItem(R.id.delete)?.isVisible = !state.editingMode && ((state.selectedMessages > 0) || state.canSend)
-        binding.toolbar.menu.findItem(R.id.forward)?.isVisible = !state.editingMode && state.selectedMessages == 1
+        val locked = state.preparing != null || state.storing
+        binding.toolbar.menu.findItem(R.id.delete)?.isVisible =
+            !state.editingMode && ((state.selectedMessages > 0) || (state.canSend && !locked))
+        binding.toolbar.menu.findItem(R.id.forward)?.isVisible =
+            !state.editingMode && state.selectedMessages == 1 && !state.selectedMessagesHaveDownload
         binding.toolbar.menu.findItem(R.id.show_status)?.isVisible = !state.editingMode && state.selectedMessages > 0
         binding.toolbar.menu.findItem(R.id.previous)?.isVisible = state.selectedMessages == 0 && state.query.isNotEmpty()
         binding.toolbar.menu.findItem(R.id.next)?.isVisible = state.selectedMessages == 0 && state.query.isNotEmpty()
@@ -716,6 +737,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             }
         }
 
+        renderSending(state.preparing, canCancel, locked)
+
         // if scheduling mode is set, show schedule dialog
         if (state.scheduling)
             scheduleAction.onNext(true)
@@ -733,6 +756,45 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 binding.speechToTextFrame.y = (binding.contentView.y + (yPercent * binding.contentView.height))
             }
         }
+    }
+
+    private fun renderSending(progress: MediaPrepareEvent.Progress?, canCancel: Boolean, locked: Boolean) {
+        val bar = binding.preparingBar
+        if (progress != null) {
+            // announce the start, not every percent
+            bar.preparingText.accessibilityLiveRegion =
+                if (bar.root.isVisible) View.ACCESSIBILITY_LIVE_REGION_NONE
+                else View.ACCESSIBILITY_LIVE_REGION_POLITE
+            val step =
+                if (progress.isVideo) getString(R.string.comfy_media_compressing_video, progress.percent)
+                else getString(R.string.comfy_media_compressing_photo)
+            bar.preparingText.text =
+                if (progress.count > 1) // index counts from 0
+                    getString(R.string.comfy_media_preparing_item, step, progress.index + 1, progress.count)
+                else step
+            bar.preparingProgress.progress = progress.percent
+            bar.preparingCancel.isVisible = canCancel
+        }
+        bar.root.isVisible = progress != null
+
+        binding.message.filters = if (locked) arrayOf(lockedFilter) else arrayOf()
+        listOf(
+            binding.send, binding.scheduledSend, binding.attach, binding.recordAudioMsg, binding.sim,
+            binding.sendAsGroupSwitch, binding.scheduledCancel, binding.speechToTextIcon,
+            binding.messageAttachments, binding.chips
+        ).forEach { it.isEnabled = !locked }
+        // their items ignore taps while locked (see the view model)
+        binding.messageAttachments.alpha = if (locked) 0.5f else 1f
+        binding.chips.alpha = if (locked) 0.5f else 1f
+    }
+
+    override fun showMediaProblem(problem: MediaProblem) {
+        val dialog = MediaText.dialog(problem)
+        AlertDialog.Builder(this)
+            .setTitle(dialog.title)
+            .setMessage(getString(dialog.text, *dialog.args.toTypedArray()))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     override fun clearSelection() = messageAdapter.clearSelection()
@@ -878,8 +940,11 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     }
 
     override fun setDraft(draft: String) {
+        val filters = binding.message.filters
+        binding.message.filters = arrayOf()
         binding.message.setText(draft)
         binding.message.setSelection(draft.length)
+        binding.message.filters = filters
     }
 
     override fun scrollToMessage(id: Long) {
