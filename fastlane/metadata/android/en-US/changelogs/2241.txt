@@ -1,0 +1,9 @@
+ComfySMS 4.3.7-comfy.3
+- Hold a message to react to it
+- Received photos and videos are saved reliably, failed downloads retry
+- Photos and videos are shrunk to fit your carrier limit
+- Failed sends show as failed and can be retried
+- Location is removed from photos and videos you send
+- Videos play and save properly
+- Scheduled media reaches everyone
+Tested on emulators, not yet on a real carrier.
