@@ -69,6 +69,13 @@ class MediaPreparerImpl @Inject constructor(
         override fun scaleGif(source: SourceMedia, maxEdge: Int, shouldStop: () -> Boolean) =
             gifs.scale(source.uri(), maxEdge, shouldStop)
 
+        override fun remux(
+            source: SourceMedia,
+            output: File,
+            isCancelled: () -> Boolean,
+            onPercent: (Int) -> Unit
+        ) = videos.remux(source.uri(), output, isCancelled, onPercent)
+
         override fun transcode(
             source: SourceMedia,
             info: VideoInfo,

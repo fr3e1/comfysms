@@ -52,7 +52,7 @@ class MediaFilesTest {
 
     @Test(expected = CancellationException::class)
     fun copyStopsWhenCancelled() {
-        MediaFiles.copy(ByteArrayInputStream(ByteArray(10)), temp.newFile()) { true }
+        MediaFiles.copy(ByteArrayInputStream(ByteArray(10)), temp.newFile(), { true }, 100)
     }
 
     @Test fun noSpaceIsFoundInTheCauseChain() {

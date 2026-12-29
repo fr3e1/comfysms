@@ -42,6 +42,7 @@ class MediaPipelineTest {
 
     private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
     private val gif = "GIF89a".toByteArray()
+    private val cleanJpeg = TestImages.jpeg()
     private val mp4 = byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray()
     private val pdf = "%PDF".toByteArray()
 
@@ -90,6 +91,15 @@ class MediaPipelineTest {
             gifEdges += maxEdge
             gifWork(shouldStop)
             return ByteArray(gifSize(maxEdge))
+        }
+
+        var remuxSize: Int? = 100_000
+        var remuxes = 0
+
+        override fun remux(source: SourceMedia, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit) {
+            remuxes++
+            val size = remuxSize ?: throw MediaException(MediaProblem.VideoFailed)
+            output.writeBytes(ByteArray(size))
         }
 
         override fun transcode(
@@ -145,9 +155,9 @@ class MediaPipelineTest {
     }
 
     @Test fun ownFilesThatFitPassThrough() {
-        val file = temp.newFile("p.jpg").apply { writeBytes(bytes(jpeg, 1_000)) }
+        val file = temp.newFile("p.jpg").apply { writeBytes(cleanJpeg) }
         val result = run(Source(file.readBytes(), own = file))
-        assertEquals(PreparedFile(file, "image/jpeg", "p.jpg", 1_000), result.items.single())
+        assertEquals(PreparedFile(file, "image/jpeg", "p.jpg", cleanJpeg.size.toLong()), result.items.single())
         assertNull(result.directory)
         assertTrue(codecs.edges.isEmpty())
     }
@@ -187,11 +197,66 @@ class MediaPipelineTest {
         assertEquals(MediaProblem.Unreadable, problem(Source(bytes(jpeg, 500_000))))
     }
 
-    @Test fun smallGifIsCopiedUnchanged() {
-        val data = bytes(gif, 1_000)
+    @Test fun smallGifKeepsItsFrames() {
+        val data = TestImages.gif()
         val result = run(Source(data, name = "x.gif"))
         assertArrayEquals(data, result.items.single().file.readBytes())
         assertTrue(codecs.gifEdges.isEmpty())
+    }
+
+    @Test fun smallGifLosesItsComment() {
+        val result = run(Source(TestImages.gif(comment = "52.1,4.3"), name = "x.gif"))
+        assertArrayEquals(TestImages.gif(), result.items.single().file.readBytes())
+    }
+
+    @Test fun scheduledGpsJpegIsReencoded() {
+        val tagged = TestImages.jpeg(gps = true)
+        val file = temp.newFile("p.jpg").apply { writeBytes(tagged) }
+        val result = run(Source(tagged, name = "p.jpg", own = file))
+        assertEquals(1, codecs.edges.size)
+        assertEquals(output, result.directory)
+        assertFalse(result.items.single().file == file)
+    }
+
+    @Test fun smallScheduledPngIsReencoded() {
+        val data = bytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47), 1_000)
+        val file = temp.newFile("p.png").apply { writeBytes(data) }
+        assertEquals("image/jpeg", run(Source(data, own = file)).items.single().mimeType)
+    }
+
+    private fun located() = codecs.info?.copy(hasLocation = true)
+
+    @Test fun videoWithLocationIsRemuxedNotCopied() {
+        codecs.info = located()
+        val data = bytes(mp4, 100_000)
+        val file = temp.newFile("v.mp4").apply { writeBytes(data) }
+        val result = run(Source(data, name = "v.mp4", own = file))
+        assertEquals(1, codecs.remuxes)
+        assertTrue(codecs.plans.isEmpty())
+        assertFalse(result.items.single().file == file)
+    }
+
+    @Test fun failedRemuxEncodesInstead() {
+        codecs.info = located()
+        codecs.remuxSize = null
+        run(Source(bytes(mp4, 100_000)))
+        assertEquals(1, codecs.plans.size)
+    }
+
+    @Test fun endlessSourceStopsAtTheLimit() {
+        var served = 0L
+        val endless = object : SourceMedia by Source(bytes(pdf, 10), reported = 10) {
+            override fun open(): InputStream = object : InputStream() {
+                override fun read(): Int = 0
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    "%PDF".toByteArray().copyInto(b, off, 0, minOf(len, 4))
+                    served += len
+                    return len
+                }
+            }
+        }
+        assertEquals(MediaProblem.TooLarge(300), problem(endless))
+        assertTrue(served < 2L * LIMIT)
     }
 
     @Test fun bigGifIsScaledDownInSteps() {
@@ -293,8 +358,7 @@ class MediaPipelineTest {
         assertTrue(result.gifBecameStill)
     }
 
-    private fun webp(size: Int, flags: Int) =
-        bytes("RIFF....WEBPVP8X....".toByteArray() + flags.toByte(), size)
+    private fun webp(size: Int, flags: Int) = TestImages.webp(size, flags)
 
     @Test fun animatedWebpThatFitsKeepsItsAnimation() {
         val result = run(Source(webp(100_000, 0x02), name = "s.webp"))
@@ -305,6 +369,11 @@ class MediaPipelineTest {
 
     @Test fun animatedWebpTooBigIsReportedAsStill() {
         assertTrue(run(Source(webp(900_000, 0x02))).gifBecameStill)
+    }
+
+    @Test fun animatedWebpWithExifLosesIt() {
+        val result = run(Source(TestImages.webp(100_000, 0x0A, extra = "EXIF")))
+        assertEquals("image/jpeg", result.items.single().mimeType)
     }
 
     @Test fun stillWebpIsReencoded() {
