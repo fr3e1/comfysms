@@ -23,12 +23,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
-import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import android.text.style.StyleSpan
 import android.text.style.URLSpan
@@ -242,41 +240,59 @@ class MessagesAdapter @Inject constructor(
 
         return QkViewHolder(view).apply {
             view.setOnClickListener {
-                getItem(adapterPosition)?.let {
-                    when (toggleSelection(it.id, false)) {
-                        true -> view.isActivated = isSelected(it.id)
-                        false -> {
-                            expanded[it.id] = MessageDecorations.nextExpanded(
-                                prefs.timestampMode.get(),
-                                timestampVisible = timestamp.visibility == View.VISIBLE,
-                                statusVisible = status.visibility == View.VISIBLE
-                            )
-                            notifyItemChanged(adapterPosition)
-                        }
-                    }
+                if (!toggleIfSelecting(this)) getItem(adapterPosition)?.let {
+                    expanded[it.id] = MessageDecorations.nextExpanded(
+                        prefs.timestampMode.get(),
+                        timestampVisible = timestamp.visibility == View.VISIBLE,
+                        statusVisible = status.visibility == View.VISIBLE
+                    )
+                    notifyItemChanged(adapterPosition)
                 }
             }
-            view.setOnLongClickListener {
-                getItem(adapterPosition)?.let {
-                    val before = selectedCount
-                    toggleSelection(it.id)
-                    view.isActivated = isSelected(it.id)
 
-                    val eligible = ReactionPolicy.canReact(
-                        true, ReactionPolicy.candidateOf(it), System.currentTimeMillis()
-                    )
-                    if (ReactionBarTrigger.shouldShow(
-                            before, selectedCount, isSelected(it.id), prefs.reactionsEnabled.get(), eligible
-                        )) {
-                        val ownEmoji = it.emojiReactions
-                            .firstOrNull { reaction -> reaction.senderAddress == EmojiReaction.SELF_ADDRESS }
-                            ?.emoji
-                        reactionRequests.onNext(ReactionRequest(it.id, body, ownEmoji))
-                    }
-                }
-                true
+            // links are opened by our movement method only, so a hold or a selecting tap cannot open one
+            body.linksClickable = false
+            body.movementMethod = MessageLinkMovementMethod { selectedCount > 0 }
+            body.setOnClickListener { toggleIfSelecting(this) }
+
+            // children that take touches would otherwise swallow the row's long press
+            listOf(view, body, view.findViewById(R.id.reactionText)).forEach {
+                it.setOnLongClickListener { onMessageLongClick(this) }
             }
         }
+    }
+
+    /** While messages are selected a tap anywhere on a message toggles it. */
+    private fun toggleIfSelecting(holder: QkViewHolder): Boolean {
+        val id = getItem(holder.adapterPosition)?.id ?: return false
+        if (!toggleSelection(id, false)) return false
+        holder.itemView.isActivated = isSelected(id)
+        return true
+    }
+
+    /** Returns false, leaving the press to the attachment's context menu, only if asked and already selected. */
+    private fun onMessageLongClick(holder: QkViewHolder, menuIfSelected: Boolean = false): Boolean {
+        val message = getItem(holder.adapterPosition) ?: return true
+        if (menuIfSelected && isSelected(message.id)) return false
+
+        val before = selectedCount
+        toggleSelection(message.id)
+        holder.itemView.isActivated = isSelected(message.id)
+
+        val eligible = ReactionPolicy.canReact(
+            true, ReactionPolicy.candidateOf(message), System.currentTimeMillis()
+        )
+        if (ReactionBarTrigger.shouldShow(
+                before, selectedCount, isSelected(message.id), prefs.reactionsEnabled.get(), eligible
+            )) {
+            val ownEmoji = message.emojiReactions
+                .firstOrNull { reaction -> reaction.senderAddress == EmojiReaction.SELF_ADDRESS }
+                ?.emoji
+            val body = holder.itemView.findViewById<View>(R.id.body)
+            val anchor = if (body.visibility == View.VISIBLE) body else holder.itemView.findViewById(R.id.parts)
+            reactionRequests.onNext(ReactionRequest(message.id, anchor, ownEmoji))
+        }
+        return true
     }
 
     override fun onBindViewHolder(holder: QkViewHolder, position: Int) {
@@ -391,11 +407,6 @@ class MessagesAdapter @Inject constructor(
                     setLinkTextColor(defaultOutLinkColors)
                 }
                 highlightColor = theme.theme.withAlpha(0x5d)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    textSelectHandle?.setTint(theme.theme.withAlpha(0xad))
-                    textSelectHandleLeft?.setTint(theme.theme.withAlpha(0xad))
-                    textSelectHandleRight?.setTint(theme.theme.withAlpha(0xad))
-                }
             }
         } else {
             val binding = MessageListItemInBinding.bind(holder.itemView)
@@ -430,11 +441,6 @@ class MessagesAdapter @Inject constructor(
                 if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
                 else setLinkTextColor(defaultInLinkColors)
                 highlightColor = R.attr.bubbleColor.withAlpha(0x5d)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    textSelectHandle?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                    textSelectHandleLeft?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                    textSelectHandleRight?.setTint(R.attr.bubbleColor.withAlpha(0x7d))
-                }
             }
         }
 
@@ -512,13 +518,7 @@ class MessagesAdapter @Inject constructor(
             Preferences.MESSAGE_LINK_HANDLING_BLOCK -> body.autoLinkMask = 0
             Preferences.MESSAGE_LINK_HANDLING_ASK -> {
                 //  manually handle link clicks if user has set to ask before opening links
-                body.apply {
-                    isClickable = false
-                    linksClickable = false
-                    movementMethod = LinkMovementMethod.getInstance()
-
-                    Linkify.addLinks(spanString, autoLinkMask)
-                }
+                Linkify.addLinks(spanString, body.autoLinkMask)
 
                 spanString.apply {
                     for (span in getSpans(0, length, URLSpan::class.java)) {
@@ -539,7 +539,6 @@ class MessagesAdapter @Inject constructor(
                     }
                 }
             }
-            else -> body.movementMethod = LinkMovementMethod.getInstance()
         }
 
         body.apply {
@@ -575,7 +574,10 @@ class MessagesAdapter @Inject constructor(
             this.theme = theme
             setData(message, previous, next, holder, audioState)
             contextMenuValue = message.id
-            clicks.subscribe(partClicks)    // part clicks gets passed back to compose view model
+            onLongClick = { menuIfSelected -> onMessageLongClick(holder, menuIfSelected) }
+            onFileClick = { toggleIfSelecting(holder) }
+            // part clicks gets passed back to compose view model
+            clicks.filter { !toggleIfSelecting(holder) }.subscribe(partClicks)
         }
 
         showEmojiReactions(reactions, reactionText, message)
