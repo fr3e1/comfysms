@@ -24,6 +24,7 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Sms
 import dev.octoshrimpy.quik.extensions.joinTo
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import io.realm.RealmList
 import io.realm.RealmObject
 import io.realm.annotations.Index
@@ -79,7 +80,7 @@ open class Message : RealmObject() {
     var textContentType: String = ""
     var parts: RealmList<MmsPart> = RealmList()
     var isEmojiReaction: Boolean = false
-    val emojiReactions: RealmList<EmojiReaction> = RealmList()
+    var emojiReactions: RealmList<EmojiReaction> = RealmList() // var: Realm cannot weave a final field on a JVM
 
     var sendAsGroup: Boolean = false
 
@@ -94,6 +95,10 @@ open class Message : RealmObject() {
     fun isMms(): Boolean = type == TYPE_MMS
 
     fun isSms(): Boolean = type == TYPE_SMS
+
+    /** Where the download of a received MMS stands; NONE once it has content, and for SMS. */
+    fun mediaDownloadState(): MmsDownloadPolicy.State =
+        if (isMms()) MmsDownloadPolicy.stateOf(messageType, mmsStatus) else MmsDownloadPolicy.State.NONE
 
     fun isMe(): Boolean {
         val isIncomingMms = isMms() && (boxId == Mms.MESSAGE_BOX_INBOX || boxId == Mms.MESSAGE_BOX_ALL)
@@ -142,20 +147,23 @@ open class Message : RealmObject() {
      * Returns the text that should be displayed when a preview of the message
      * needs to be displayed, such as in the conversation view or in a notification
      */
-    fun getSummary(): String = when {
-        isSms() -> body
+    fun getSummary(): String = when (mediaDownloadState()) {
+        MmsDownloadPolicy.State.DOWNLOADING -> "Media message"
+        MmsDownloadPolicy.State.FAILED -> "Media message: couldn't download"
+        MmsDownloadPolicy.State.GONE -> "Media message: no longer available"
+        MmsDownloadPolicy.State.NONE -> if (isSms()) body else getMmsSummary()
+    }
 
-        else -> {
-            val sb = StringBuilder()
+    private fun getMmsSummary(): String {
+        val sb = StringBuilder()
 
-            // Add subject
-            getCleansedSubject().takeIf { it.isNotEmpty() }?.run(sb::appendLine)
+        // Add subject
+        getCleansedSubject().takeIf { it.isNotEmpty() }?.run(sb::appendLine)
 
-            // Add parts
-            parts.mapNotNull { it.getSummary() }.forEach { summary -> sb.appendLine(summary) }
+        // Add parts
+        parts.mapNotNull { it.getSummary() }.forEach { summary -> sb.appendLine(summary) }
 
-            sb.toString().trim()
-        }
+        return sb.toString().trim()
     }
 
     /**

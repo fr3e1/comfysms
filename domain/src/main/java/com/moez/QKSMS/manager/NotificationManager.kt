@@ -29,6 +29,11 @@ interface NotificationManager {
 
     fun notifyFailed(threadId: Long)
 
+    fun notifyScheduledFailed(scheduledId: Long)
+
+    /** A quick reply or headless send could not be created. */
+    fun notifyReplyFailed(threadId: Long)
+
     fun createNotificationChannel(threadId: Long = 0L)
 
     fun buildNotificationChannelId(threadId: Long): String

@@ -24,8 +24,10 @@ import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import dev.octoshrimpy.quik.blocking.BlockingClient
+import dev.octoshrimpy.quik.interactor.MarkFailed
 import dev.octoshrimpy.quik.interactor.UpdateBadge
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
+import dev.octoshrimpy.quik.manager.MmsDownloadManager
 import dev.octoshrimpy.quik.manager.NotificationManager
 import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.repository.ContactRepository
@@ -50,7 +52,8 @@ class InjectionWorkerFactory @Inject constructor(
     private val syncRepo: SyncRepository,
     private val filterRepo: MessageContentFilterRepository,
     private val contactRepo: ContactRepository,
-
+    private val mmsDownloadManager: MmsDownloadManager,
+    private val markFailed: MarkFailed
 ) : WorkerFactory() {
     override fun createWorker(
         appContext: Context,
@@ -89,6 +92,13 @@ class InjectionWorkerFactory @Inject constructor(
                 instance.updateBadge = updateBadge
                 instance.filterRepo = filterRepo
                 instance.contactsRepo = contactRepo
+                instance.downloads = mmsDownloadManager
+            }
+            is MmsDownloadWorker ->
+                instance.downloads = mmsDownloadManager
+            is MmsSendWatchdogWorker -> {
+                instance.markFailed = markFailed
+                instance.messageRepo = messageRepo
             }
         }
 
