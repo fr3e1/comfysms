@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.feature.compose.part
 
 import android.content.Context
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.common.GlideFailureListener
 import dev.octoshrimpy.quik.common.base.QkViewHolder
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.extensions.setVisible
@@ -59,7 +60,11 @@ class ImageBinder @Inject constructor(colors: Colors, private val context: Conte
         }
 
         tryOrNull(true) {
-            GlideApp.with(context).load(part.getUri()).fitCenter().into(binding.thumbnail)
+            GlideApp.with(context)
+                    .load(part.getUri())
+                    .fitCenter()
+                    .listener(GlideFailureListener(binding.error))
+                    .into(binding.thumbnail)
         }
     }
 

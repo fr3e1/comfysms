@@ -18,6 +18,7 @@
   ~ along with QKSMS.  If not, see <http://www.gnu.org/licenses/>.
   -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="280dp"
     android:layout_height="280dp"
@@ -30,6 +31,18 @@
         android:adjustViewBounds="true"
         android:scaleType="centerCrop"
         tools:src="@tools:sample/backgrounds/scenic" />
+
+    <dev.octoshrimpy.quik.common.widget.QkTextView
+        android:id="@+id/error"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/divider"
+        android:gravity="center"
+        android:padding="16dp"
+        android:text="@string/gallery_error"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone"
+        app:textSize="primary" />
 
     <ImageView
         android:id="@+id/video"
