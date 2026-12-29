@@ -1,0 +1,88 @@
+/*
+ * Copyright (C) 2026 ComfySMS contributors
+ *
+ * This file is part of ComfySMS, based on QUIK and QKSMS.
+ *
+ * ComfySMS is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * ComfySMS is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package dev.octoshrimpy.quik.mms
+
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy.Outcome
+import timber.log.Timber
+
+/** What a downloaded m-retrieve-conf holds; [hasContent] means it has a part other than SMIL. */
+data class Retrieved(val retrieveStatus: Int, val hasContent: Boolean)
+
+/**
+ * Order of work on a download result. The file is deleted last, and the MMSC is only acknowledged after the message
+ * is stored, so a message can't be lost by a failure or by the process dying in between.
+ */
+class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
+
+    interface Steps<M : Any> {
+        /** Null when the file is missing, empty or not an m-retrieve-conf. */
+        fun read(): Retrieved?
+        /** The provider id of the stored message (new or already there), or null when it couldn't be stored. */
+        fun store(): Long?
+        fun sync(id: Long): M?
+        fun onStored()
+        fun acknowledge()
+        fun deliver(message: M)
+        fun downloadFailed(outcome: Outcome)
+        fun deleteFile()
+    }
+
+    companion object {
+        const val MAX_RUNS = 3
+    }
+
+    enum class Status { DONE, RETRY }
+
+    /** [previousRuns] is how many times this work has already run. */
+    fun run(resultCode: Int, previousRuns: Int): Status {
+        val result = MmsDownloadPolicy.outcomeOfResult(resultCode)
+        if (result != Outcome.OK) return fail(result)
+
+        val retrieved = attempt("read") { steps.read() } ?: return fail(Outcome.TRANSIENT)
+        if (!retrieved.hasContent)
+            return fail(MmsDownloadPolicy.outcomeOfRetrieve(retrieved.retrieveStatus, false))
+
+        val lastRun = previousRuns >= MAX_RUNS - 1
+        val id = attempt("store") { steps.store() }
+            ?: return if (lastRun) fail(Outcome.TRANSIENT) else Status.RETRY
+
+        val message = attempt("sync") { steps.sync(id) }
+        if (message == null && !lastRun) return Status.RETRY
+
+        attempt("cleanup") { steps.onStored() }
+        attempt("acknowledge") { steps.acknowledge() }
+        if (message != null) attempt("deliver") { steps.deliver(message) }
+        steps.deleteFile()
+        return Status.DONE
+    }
+
+    private fun fail(outcome: Outcome): Status {
+        steps.downloadFailed(outcome)
+        steps.deleteFile()
+        return Status.DONE
+    }
+
+    private fun <T> attempt(what: String, block: () -> T): T? = try {
+        block()
+    } catch (e: Exception) {
+        Timber.e("mms receive: $what failed: ${e.javaClass.simpleName}") // log-ok: exception class name
+        null
+    }
+}

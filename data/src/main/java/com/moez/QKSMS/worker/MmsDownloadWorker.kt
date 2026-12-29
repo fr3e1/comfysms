@@ -19,16 +19,40 @@
 package dev.octoshrimpy.quik.worker
 
 import android.content.Context
+import androidx.core.net.toUri
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import dev.octoshrimpy.quik.manager.MmsDownloadManager
+import timber.log.Timber
 import javax.inject.Inject
 
-/** Timed retry or watchdog of an MMS download; nothing schedules it yet. */
+/** Timed retry or watchdog of an MMS download. */
 class MmsDownloadWorker(appContext: Context, workerParams: WorkerParameters)
     : Worker(appContext, workerParams) {
 
+    companion object {
+        const val INPUT_URI = "uri"
+        const val INPUT_SUB_ID = "subId"
+        const val INPUT_ATTEMPT = "attempt"
+        const val INPUT_STAGE = "stage"
+        private const val MAX_RUNS = 5
+    }
+
     @Inject lateinit var downloads: MmsDownloadManager
 
-    override fun doWork(): Result = Result.success()
+    override fun doWork(): Result {
+        val uri = inputData.getString(INPUT_URI) ?: return Result.failure()
+        return try {
+            downloads.onWatchdog(
+                uri.toUri(),
+                inputData.getInt(INPUT_SUB_ID, -1),
+                inputData.getInt(INPUT_ATTEMPT, 1),
+                inputData.getInt(INPUT_STAGE, 0)
+            )
+            Result.success()
+        } catch (e: Exception) {
+            Timber.e("mms download timer failed: ${e.javaClass.simpleName}") // log-ok: exception class name
+            if (runAttemptCount < MAX_RUNS - 1) Result.retry() else Result.failure()
+        }
+    }
 }
