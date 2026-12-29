@@ -32,6 +32,7 @@ import dev.octoshrimpy.quik.manager.PermissionManager
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Flowable
+import io.reactivex.Observable
 import io.reactivex.rxkotlin.plusAssign
 import javax.inject.Inject
 import javax.inject.Named
@@ -74,7 +75,11 @@ class GalleryViewModel @Inject constructor(
                 .filter { permissions.hasStorage().also { if (!it) view.requestStoragePermission() } }
                 .withLatestFrom(view.pageChanged()) { _, part -> part.id }
                 .autoDisposable(view.scope())
-                .subscribe { partId -> saveImage.execute(partId) { context.makeToast(R.string.gallery_toast_saved) } }
+                .subscribe { partId ->
+                    saveImage.executeWithResult(partId,
+                        onSuccess = { context.makeToast(R.string.gallery_toast_saved) },
+                        onError = { context.makeToast(R.string.comfy_gallery_save_failed) })
+                }
 
         // Share image externally
         view.optionsItemSelected()
@@ -96,9 +101,11 @@ class GalleryViewModel @Inject constructor(
             .subscribe { navigator.showCompose("", listOf(it.getUri())) }
 
         // message part context menu item selected - open externally
-        view.optionsItemSelected()
-            .filter { it == R.id.openExternally }
-            .withLatestFrom(view.pageChanged()) { _, part -> part }
+        Observable.merge(
+                view.optionsItemSelected()
+                    .filter { it == R.id.openExternally }
+                    .withLatestFrom(view.pageChanged()) { _, part -> part },
+                view.openWith())
             .autoDisposable(view.scope())
             .subscribe {
                 navigator.viewFile(
