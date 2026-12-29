@@ -34,6 +34,9 @@ class ReceiveMmsFlowTest {
         var acknowledgeFails = false
 
         override fun read() = retrieved()
+        override fun parseFailed() {
+            log += "parseFailed"
+        }
         override fun store() = stored().also { log += "store" }
         override fun sync(id: Long) = synced().also { log += "sync" }
         override fun onStored() {
@@ -75,6 +78,21 @@ class ReceiveMmsFlowTest {
         fake.retrieved = { throw IOException() }
         run()
         assertEquals(List(2) { listOf("failed TRANSIENT", "delete") }.flatten(), fake.log)
+    }
+
+    @Test fun anythingThrownByParsingCountsAsAParseFailureAndCleansUp() {
+        for (thrown in listOf(IllegalStateException(), OutOfMemoryError(), StackOverflowError())) {
+            fake.log.clear()
+            fake.retrieved = { throw thrown }
+            assertEquals(Status.DONE, run())
+            assertEquals(listOf("parseFailed", "failed TRANSIENT", "delete"), fake.log)
+        }
+    }
+
+    @Test fun errorWhileStoringStillEndsInCleanup() {
+        fake.stored = { throw OutOfMemoryError() }
+        assertEquals(Status.DONE, run(previousRuns = 2))
+        assertEquals(listOf("failed TRANSIENT", "delete"), fake.log)
     }
 
     @Test fun errorRetrieveConfIsNotStored() {

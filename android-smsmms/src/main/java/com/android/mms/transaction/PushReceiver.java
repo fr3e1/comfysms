@@ -109,14 +109,7 @@ public class PushReceiver extends BroadcastReceiver {
 
             // Get raw PDU push-data from the message and parse it
             byte[] pushData = intent.getByteArrayExtra("data");
-            GenericPdu pdu = null;
-            try {
-                if (pushData != null) {
-                    pdu = new PduParser(pushData).parse();
-                }
-            } catch (RuntimeException e) {
-                Timber.e("unreadable PUSH data: %s", e.getClass().getSimpleName());
-            }
+            GenericPdu pdu = pushData == null ? null : new PduParser(pushData).parse();
 
             if (null == pdu) {
                 Timber.e("Invalid PUSH data");

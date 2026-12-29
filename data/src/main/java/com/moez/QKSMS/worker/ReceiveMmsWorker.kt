@@ -45,6 +45,7 @@ import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.mms.MmsAcknowledger
 import dev.octoshrimpy.quik.mms.MmsStoreLock
+import dev.octoshrimpy.quik.mms.ParseFailures
 import dev.octoshrimpy.quik.mms.PushLookup
 import dev.octoshrimpy.quik.mms.ReceiveMmsFlow
 import dev.octoshrimpy.quik.mms.Retrieved
@@ -102,9 +103,17 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                 ReceiveMmsFlow.Status.DONE -> Result.success()
                 ReceiveMmsFlow.Status.RETRY -> Result.retry()
             }
-        } catch (e: Exception) {
-            Timber.e("mms receive worker failed: ${e.javaClass.simpleName}") // log-ok: exception class name
-            if (runAttemptCount < ReceiveMmsFlow.MAX_RUNS - 1) Result.retry() else Result.failure(inputData)
+        } catch (t: Throwable) {
+            Timber.e("mms receive worker failed: ${t.javaClass.simpleName}") // log-ok: exception class name
+            if (runAttemptCount < ReceiveMmsFlow.MAX_RUNS - 1) return Result.retry()
+            // last run: leave neither the file nor a row that says it is still downloading
+            steps.deleteFile()
+            try {
+                steps.downloadFailed(MmsDownloadPolicy.Outcome.TRANSIENT)
+            } catch (again: Throwable) {
+                Timber.e("mms failure not recorded: ${again.javaClass.simpleName}") // log-ok: exception class name
+            }
+            Result.failure(inputData)
         }
     }
 
@@ -123,7 +132,9 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
         override fun read(): Retrieved? {
             if (!file.isFile || file.length() == 0L) return null
             data = file.readBytes()
-            val conf = PduParser(data, config.supportMmsContentDisposition).parse() as? RetrieveConf ?: return null
+            val conf = checkNotNull(
+                PduParser(data, config.supportMmsContentDisposition).parse() as? RetrieveConf
+            ) { "not an m-retrieve-conf" }
             messageId = conf.messageId?.let { String(it, Charsets.ISO_8859_1) }.orEmpty()
             val body = conf.body
             val hasContent = body != null && (0 until body.partsNum).any { index ->
@@ -131,6 +142,8 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
             }
             return Retrieved(conf.retrieveStatus, hasContent)
         }
+
+        override fun parseFailed() = ParseFailures.record(applicationContext, ContentUris.parseId(indUri))
 
         override fun store(): Long? = synchronized(MmsStoreLock) {
             // load before persisting, which deletes the notification row

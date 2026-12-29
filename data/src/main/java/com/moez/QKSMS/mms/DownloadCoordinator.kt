@@ -40,6 +40,9 @@ interface DownloadEffects {
     /** Shows the row in the app. Returns its thread, or null when the sender is blocked. */
     fun surface(contentId: Long): Long?
     fun notify(threadId: Long)
+    fun isBlocked(contentId: Long): Boolean
+    /** How often this message couldn't be parsed, if that is why it failed just now; asking again gives null. */
+    fun takeParseFailures(contentId: Long): Int?
     fun removePlaceholder(contentId: Long)
     fun now(): Long
 }
@@ -51,6 +54,7 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
         const val STAGE_SURFACE = 0
         const val STAGE_TIMEOUT = 1
         const val STAGE_RETRY = 2
+        const val MAX_PARSE_RETRIES = 2
         const val SURFACE_DELAY_MS = 30_000L
         const val TIMEOUT_DELAY_MS = 600_000L
     }
@@ -81,7 +85,11 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
 
     fun onDownloadFailed(contentId: Long, subId: Int, attempt: Int, outcome: Outcome) {
         val row = rowOrForget(contentId) ?: return
-        val decision = MmsDownloadPolicy.decide(attempt, effects.now(), row.expirySeconds * 1000, outcome)
+        var decision = MmsDownloadPolicy.decide(attempt, effects.now(), row.expirySeconds * 1000, outcome)
+        val parseFailures = effects.takeParseFailures(contentId) ?: 0
+        // neither a broken message nor a blocked sender is fetched over and over; a tap still retries
+        if (decision is Decision.Retry && (parseFailures > MAX_PARSE_RETRIES || isBlocked(contentId)))
+            decision = Decision.GiveUp(gone = false)
         when (decision) {
             is Decision.Retry -> {
                 effects.setStatus(contentId, MmsDownloadPolicy.STATUS_FAILED)
@@ -122,6 +130,12 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
             ?.takeIf { it.messageType == MmsDownloadPolicy.TYPE_NOTIFICATION_IND }
         if (row == null) forget(contentId)
         return row
+    }
+
+    private fun isBlocked(contentId: Long): Boolean {
+        var blocked = false
+        bestEffort("block check") { blocked = effects.isBlocked(contentId) }
+        return blocked
     }
 
     private fun stateOf(row: IndRow) = MmsDownloadPolicy.stateOf(row.messageType, row.status)
