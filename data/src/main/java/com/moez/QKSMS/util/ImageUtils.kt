@@ -23,6 +23,7 @@ import android.net.Uri
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 object ImageUtils {
 
@@ -31,13 +32,17 @@ object ImageUtils {
                 .with(context)
                 .asGif()
                 .load(uri)
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .skipMemoryCache(true)
                 .centerInside()
                 .encodeQuality(quality)
                 .submit(maxWidth, maxHeight)
                 .get()
 
         val outputStream = ByteArrayOutputStream()
-        GifEncoder(context, GlideApp.get(context).bitmapPool).encodeTransformedToStream(gif, outputStream)
+        val encoder = GifEncoder(context, GlideApp.get(context).bitmapPool)
+        // a half-written animation must not be sent as if it were whole
+        if (!encoder.encodeTransformedToStream(gif, outputStream)) throw IOException("gif encode")
         return outputStream.toByteArray()
     }
 

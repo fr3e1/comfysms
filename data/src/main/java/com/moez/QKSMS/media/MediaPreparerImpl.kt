@@ -18,26 +18,112 @@
  */
 package dev.octoshrimpy.quik.media
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.telephony.SmsManager
+import androidx.core.net.toFile
+import com.klinker.android.send_message.SmsManagerFactory
+import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.util.Preferences
 import io.reactivex.Observable
 import timber.log.Timber
+import java.io.File
+import java.io.InputStream
 import javax.inject.Inject
 
-/** Passes attachments through unchanged; no size fitting yet. */
+/** Fits attachments into one MMS: photos and GIFs are re-encoded, videos transcoded. */
 class MediaPreparerImpl @Inject constructor(
     private val context: Context,
-    prefs: Preferences
+    private val prefs: Preferences
 ) : MediaPreparer {
 
+    private class AttachmentSource(private val context: Context, private val attachment: Attachment) : SourceMedia {
+        val uri: Uri get() = attachment.uri
+
+        override fun ownFile(): File? = uri
+            .takeIf { it.scheme == ContentResolver.SCHEME_FILE }
+            ?.toFile()
+            ?.takeIf { MediaFiles.isOwnFile(it, context.cacheDir, context.filesDir) }
+
+        override fun declaredType(): String = attachment.getType(context)
+        override fun name(): String = attachment.getName(context)
+        override fun reportedSize(): Long = attachment.getSize(context)
+        override fun open(): InputStream? = context.contentResolver.openInputStream(uri)
+    }
+
+    private val codecs = object : MediaCodecs {
+        private val images = ImagePreparer(context)
+        private val gifs = GifPreparer(context)
+        private val videos = VideoTranscoder(context)
+
+        private fun SourceMedia.uri() = (this as AttachmentSource).uri
+
+        override fun probeVideo(source: SourceMedia) = videos.probe(source.uri())
+
+        override fun <T> withImage(source: SourceMedia, maxEdge: Int, block: (ImageEncoder) -> T): T =
+            images.withImage(source.uri(), maxEdge, block)
+
+        override fun scaleGif(source: SourceMedia, maxEdge: Int) = gifs.scale(source.uri(), maxEdge)
+
+        override fun transcode(
+            source: SourceMedia,
+            info: VideoInfo,
+            plan: VideoPlanner.Plan,
+            output: File,
+            isCancelled: () -> Boolean,
+            onPercent: (Int) -> Unit
+        ) = videos.transcode(source.uri(), info, plan, output, isCancelled, onPercent)
+    }
+
     override fun prepare(request: MediaPrepareRequest): Observable<MediaPrepareEvent> =
-        Observable.fromCallable<MediaPrepareEvent> {
-            val items = request.attachments.map {
-                PreparedMedia(it.uri, it.getType(context), it.getName(context), it.getSize(context))
+        Observable.create { emitter ->
+            val pipeline = MediaPipeline(
+                codecs,
+                { MediaFiles.newOutputDir(context.cacheDir) },
+                { emitter.isDisposed },
+                { emitter.onNext(it) }
+            )
+            try {
+                val signature = prefs.signature.get()
+                val text = if (signature.isEmpty()) request.body else "${request.body}\n$signature"
+                val result = pipeline.run(
+                    request.attachments.map { AttachmentSource(context, it) },
+                    MmsLimits.limitBytes(prefs.mmsSize.get(), carrierMaxBytes(request.subId)),
+                    request.recipientCount,
+                    text.toByteArray().size
+                )
+                if (emitter.isDisposed) {
+                    result.directory?.deleteRecursively()
+                } else {
+                    val items = result.items.map {
+                        PreparedMedia(Uri.fromFile(it.file), it.mimeType, it.fileName, it.sizeBytes)
+                    }
+                    emitter.onNext(MediaPrepareEvent.Ready(items, result.gifBecameStill))
+                }
+            } catch (e: Throwable) {
+                // a disposed subscription gets nothing; the pipeline has already removed its files
+                if (!emitter.isDisposed) emitter.onNext(MediaPrepareEvent.Failed(problemOf(e)))
             }
-            MediaPrepareEvent.Ready(items, gifBecameStill = false)
-        }.onErrorReturn {
-            Timber.w("attachment unreadable")
-            MediaPrepareEvent.Failed(MediaProblem.Unreadable)
+            emitter.onComplete()
         }
+
+    private fun problemOf(error: Throwable): MediaProblem {
+        val problem = when {
+            error is MediaException -> error.problem
+            MediaFiles.isNoSpace(error) || context.cacheDir.usableSpace == 0L -> MediaProblem.NoSpace
+            else -> MediaProblem.Unreadable
+        }
+        Timber.w("media not prepared: %s (%s)", problem.javaClass.simpleName, error.javaClass.simpleName)
+        return problem
+    }
+
+    /** 0 when the carrier configuration can't be read. */
+    private fun carrierMaxBytes(subId: Int): Int = try {
+        val smsManager = if (subId != -1) SmsManagerFactory.createSmsManager(subId) else SmsManager.getDefault()
+        smsManager.carrierConfigValues?.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE) ?: 0
+    } catch (e: Exception) {
+        Timber.w("carrier config unreadable: %s", e.javaClass.simpleName)
+        0
+    }
 }
