@@ -478,7 +478,7 @@ open class MessageRepositoryImpl @Inject constructor(
             val bytes = try {
                 context.contentResolver.openInputStream(item.uri)?.use { it.readBytes() }
             } catch (e: Exception) {
-                Timber.e(e, "prepared attachment not readable")
+                Timber.e("prepared attachment not readable: %s", e.javaClass.simpleName)
                 null
             }
             if (bytes == null || bytes.isEmpty() || bytes.size < item.sizeBytes)

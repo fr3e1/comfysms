@@ -22,6 +22,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
 import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MmsLimits
 import dev.octoshrimpy.quik.media.MediaException
 import android.content.Context
 import android.net.Uri
@@ -162,9 +163,10 @@ object FileUtils {
 
     /**
      * Stream-copies what [open] returns to [target]. A missing, unreadable or empty source is
-     * [MediaProblem.Unreadable], a failed write [MediaProblem.NoSpace].
+     * [MediaProblem.Unreadable], a failed write [MediaProblem.NoSpace]. A source holding more than [maxBytes], by
+     * default the most an MMS can ever carry, is [MediaProblem.TooLarge]: an endless one can't fill the disk.
      */
-    fun copyChecked(open: () -> InputStream?, target: File) {
+    fun copyChecked(open: () -> InputStream?, target: File, maxBytes: Long = MmsLimits.HARD_CAP_BYTES.toLong()) {
         val input = try {
             open()
         } catch (e: Exception) {
@@ -184,6 +186,8 @@ object FileUtils {
                             throw MediaException(MediaProblem.Unreadable)
                         }
                         if (count < 0) break
+                        if (total + count > maxBytes)
+                            throw MediaException(MediaProblem.TooLarge((maxBytes / 1024).toInt()))
                         output.write(buffer, 0, count)
                         total += count
                     }
