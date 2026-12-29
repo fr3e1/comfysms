@@ -95,8 +95,16 @@ class MediaPipelineTest {
 
         var remuxSize: Int? = 100_000
         var remuxes = 0
+        val toneMappings = mutableListOf<ToneMapping>()
+        var unsupported = setOf<ToneMapping>()
 
-        override fun remux(source: SourceMedia, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit) {
+        override fun remux(
+            source: SourceMedia,
+            info: VideoInfo,
+            output: File,
+            isCancelled: () -> Boolean,
+            onPercent: (Int) -> Unit
+        ) {
             remuxes++
             val size = remuxSize ?: throw MediaException(MediaProblem.VideoFailed)
             output.writeBytes(ByteArray(size))
@@ -107,9 +115,12 @@ class MediaPipelineTest {
             info: VideoInfo,
             plan: VideoPlanner.Plan,
             output: File,
+            toneMapping: ToneMapping,
             isCancelled: () -> Boolean,
             onPercent: (Int) -> Unit
         ) {
+            toneMappings += toneMapping
+            if (toneMapping in unsupported) throw MediaException(MediaProblem.VideoFailed)
             plans += plan
             onPercent(50)
             output.writeBytes(ByteArray(videoSize(plans.size)))
@@ -304,27 +315,73 @@ class MediaPipelineTest {
     @Test fun unknownDimensionsAreNotTranscodedToTwoPixels() {
         codecs.info = codecs.info?.copy(width = 0, height = 0)
         run(Source(bytes(mp4, 2_000_000)))
-        assertTrue(codecs.plans.single().shortSide >= 144)
+        assertTrue(codecs.plans.first().shortSide >= 144)
     }
 
-    @Test fun overshootLowersTheTarget() {
-        codecs.videoSize = { if (it == 1) 400_000 else 100_000 }
+    @Test fun overshootLowersTheBitrate() {
+        codecs.videoSize = { if (it == 1) 400_000 else 250_000 }
         run(Source(bytes(mp4, 2_000_000)))
         assertEquals(2, codecs.plans.size)
         assertTrue(codecs.plans[1].videoBitrate < codecs.plans[0].videoBitrate)
+        assertEquals(codecs.plans[0].shortSide, codecs.plans[1].shortSide)
     }
 
-    @Test fun videoStillOverAfterThreeRunsFails() {
-        codecs.videoSize = { 290_000 }
-        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
+    @Test fun bestFittingAttemptIsKept() {
+        // over, far under, then a step up that overshoots again
+        codecs.videoSize = { listOf(400_000, 100_000, 500_000)[it - 1] }
+        val result = run(Source(bytes(mp4, 2_000_000)))
         assertEquals(3, codecs.plans.size)
+        assertEquals(100_000L, result.items.single().file.length())
+        assertEquals(listOf("a.mp4"), result.items.single().file.parentFile?.list()?.toList())
+    }
+
+    @Test fun stepUpThatFitsReplacesTheSmallerResult() {
+        codecs.videoSize = { if (it == 1) 100_000 else 250_000 }
+        assertEquals(250_000L, run(Source(bytes(mp4, 2_000_000))).items.single().sizeBytes)
+    }
+
+    @Test fun encoderThatIgnoresTheBitrateGetsALowerResolution() {
+        codecs.videoSize = { if (codecs.plans.last().shortSide > 144) 320_000 else 250_000 }
+        run(Source(bytes(mp4, 2_000_000)))
+        assertEquals(144, codecs.plans.last().shortSide)
+    }
+
+    @Test fun videoThatNeverFitsFails() {
+        codecs.videoSize = { 600_000 }
+        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
+        assertTrue(codecs.plans.size in 2..4)
+    }
+
+    @Test fun hdrFallsBackToOtherToneMapping() {
+        codecs.info = codecs.info?.copy(videoMime = "video/hevc", isHdr = true)
+        codecs.unsupported = setOf(ToneMapping.OPEN_GL, ToneMapping.DECODER)
+        codecs.videoSize = { 250_000 }
+        run(Source(bytes(mp4, 2_000_000)))
+        assertEquals(ToneMapping.values().toList(), codecs.toneMappings)
+    }
+
+    @Test fun sdrFailureIsNotRetried() {
+        codecs.unsupported = setOf(ToneMapping.OPEN_GL)
+        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
+        assertEquals(1, codecs.toneMappings.size)
+    }
+
+    @Test fun amrLabelledAsOtherAudioKeepsItsOwnType() {
+        val labelled = { data: ByteArray ->
+            object : SourceMedia by Source(data, name = "memo.3ga") {
+                override fun declaredType() = "audio/mp4"
+            }
+        }
+        val result = run(labelled("....ftyp3gp4....".toByteArray()), labelled("#!AMR\n........".toByteArray()))
+        assertEquals(listOf("audio/3gpp", "audio/amr"), result.items.map { it.mimeType })
+        assertEquals("memo.3gp", result.items.first().fileName)
     }
 
     @Test fun encoderOvershootIsNotReportedAsTooLong() {
         codecs.info = codecs.info?.copy(durationMs = 5_000)
         codecs.videoSize = { 600_000 }
         assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
-        assertTrue(codecs.plans.size < 3)
+        assertTrue(codecs.plans.size <= 4)
     }
 
     @Test fun audioOnlyContainersAreSentAsSound() {
@@ -383,15 +440,29 @@ class MediaPipelineTest {
         assertTrue(run(Source(webp(900_000, 0x02))).gifBecameStill)
     }
 
-    @Test fun animatedWebpWithExifLosesIt() {
+    @Test fun animatedWebpWithExifKeepsItsAnimationWithoutIt() {
         val result = run(Source(TestImages.webp(100_000, 0x0A, extra = "EXIF")))
-        assertEquals("image/jpeg", result.items.single().mimeType)
+        val item = result.items.single()
+        assertEquals("image/webp", item.mimeType)
+        assertTrue(ImageMetadata.isCleanWebp(item.file.readBytes()))
+        assertFalse(result.gifBecameStill)
+        assertTrue(codecs.edges.isEmpty())
     }
 
     @Test fun stillWebpIsReencoded() {
         val result = run(Source(webp(100_000, 0x10)))
         assertEquals("image/jpeg", result.items.single().mimeType)
         assertFalse(result.gifBecameStill)
+    }
+
+    @Test fun repairedCopyIsDeletedAfterwards() {
+        for (size in listOf(100_000, 50_000_000)) {
+            val copy = temp.newFile("copy$size.mov")
+            codecs.info = codecs.info?.copy(repaired = copy, durationMs = 600_000)
+            runCatching { run(Source(bytes(mp4, size))) }
+            assertFalse(copy.exists())
+            output.deleteRecursively()
+        }
     }
 
     @Test fun videoTooLongAloneAndTooLargeWithOthers() {

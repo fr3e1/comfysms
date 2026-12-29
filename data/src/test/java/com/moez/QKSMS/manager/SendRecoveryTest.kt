@@ -51,6 +51,16 @@ class SendRecoveryTest {
         assertTrue(send.indexOf("watch(message.id") in 0 until send.indexOf("return sendMessage(message)"))
     }
 
+    @Test fun aReactionIsWatchedOnceStoredAndUnwatchedWhenDiscarded() {
+        val source = File("src/main/java/com/moez/QKSMS/repository/MessageRepositoryImpl.kt").readText()
+        val send = source.substringAfter("override fun sendReaction(").substringBefore("private fun applyReaction(")
+        val stored = send.indexOf("stored = message")
+        val watched = send.indexOf("watch(message.id")
+        assertTrue(stored >= 0 && watched > stored && watched < send.indexOf("applyReaction("))
+        val discard = source.substringAfter("private fun discardReaction(").substringBefore("override fun ")
+        assertTrue(discard.contains("MmsSendWatchdogWorker.cancel("))
+    }
+
     @Test fun aLaterPartDoesNotUndoARadioFailure() {
         assertFalse(MessageSentReceiver.mayMarkSent(inFailedBox = true, errorCode = 1))
         assertFalse(MessageSentReceiver.mayMarkSent(inFailedBox = true, errorCode = 0))

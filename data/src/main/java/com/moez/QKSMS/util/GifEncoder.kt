@@ -61,12 +61,11 @@ class GifEncoder internal constructor(
             val currentFrame = decoder.nextFrame
             val transformedResource = getTransformedFrame(currentFrame, transformation, drawable)
             try {
+                // the encoder writes the delay along with the frame, so it has to be set first
+                encoder.setDelay(decoder.getDelay(decoder.currentFrameIndex))
                 if (!encoder.addFrame(transformedResource.get())) {
                     return false
                 }
-                val currentFrameIndex = decoder.currentFrameIndex
-                val delay = decoder.getDelay(currentFrameIndex)
-                encoder.setDelay(delay)
 
                 decoder.advance()
             } finally {

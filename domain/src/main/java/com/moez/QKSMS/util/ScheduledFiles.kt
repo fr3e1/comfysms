@@ -22,6 +22,7 @@ import dev.octoshrimpy.quik.model.ScheduledMessage
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
 import io.realm.RealmList
 import java.io.File
+import timber.log.Timber
 
 /** Names of the directories under filesDir that hold a scheduled message's attachments. */
 object ScheduledFiles {
@@ -65,6 +66,23 @@ class ScheduledSendState(
         repo.updateScheduledMessage(message)
         inFlight.add(id)
         message
+    }
+
+    /**
+     * Removes the row of [id] and passes it to [open] for editing. Returns false, leaving it alone, while it is being
+     * sent: the edited copy would reach the same people again. The row is kept if [open] fails.
+     */
+    fun edit(id: Long, open: (ScheduledMessage) -> Unit): Boolean = synchronized(LOCK) {
+        if (id in inFlight) return false
+        repo.claimScheduledMessage(id)?.let { message ->
+            try {
+                open(message)
+            } catch (e: Exception) {
+                repo.updateScheduledMessage(message)
+                Timber.e(e, "scheduled message $id not opened for editing")
+            }
+        }
+        true
     }
 
     /** Records that only [remaining] still have to get [message]. */

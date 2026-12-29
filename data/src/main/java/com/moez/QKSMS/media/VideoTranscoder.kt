@@ -31,6 +31,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -44,6 +45,8 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import timber.log.Timber
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -68,36 +71,125 @@ internal class StallDetector(private val timeoutMs: Long, startMs: Long) {
 @SuppressLint("UnsafeOptInUsageError")
 internal class VideoTranscoder(private val context: Context) {
 
-    fun probe(uri: Uri): VideoInfo? {
+    /**
+     * The platform's parser first; Media3's, which the transformer uses anyway, for files it can't read
+     * (QuickTime layouts in an .mp4).
+     */
+    fun probe(uri: Uri): VideoInfo? = try {
+        probeWithPlatform(uri)
+    } catch (e: Exception) {
+        Timber.w("platform can't parse a video: %s", e.javaClass.simpleName)
+        null
+    } ?: probeRepaired(uri)
+
+    /**
+     * QuickTime sound descriptions in a file that calls itself MP4 are read as no sound at all. A copy with the
+     * brand they belong to is parsed correctly; without this the sound would be dropped silently.
+     */
+    private fun probeRepaired(uri: Uri): VideoInfo? {
+        val direct = probeWithMedia3(uri)
+        if (direct?.hasAudio == true) return direct
+        val copy = File(context.cacheDir, "${MediaFiles.PREPARED_DIR}/qt-${UUID.randomUUID()}.mov")
+        var repaired: VideoInfo? = null
+        try {
+            if (copyAsQuickTime(uri, copy)) {
+                repaired = probeWithMedia3(Uri.fromFile(copy))?.takeIf { it.hasAudio }
+            }
+        } finally {
+            if (repaired == null) copy.delete()
+        }
+        // the box scan looked at the copy, which holds the same boxes
+        return repaired?.copy(repaired = copy) ?: direct
+    }
+
+    private fun copyAsQuickTime(uri: Uri, target: File): Boolean {
+        target.parentFile?.mkdirs()
+        val input = context.contentResolver.openInputStream(uri) ?: return false
+        val size = input.use { MediaFiles.copy(it, target, { false }, MAX_REPAIR_BYTES) }
+        if (size > MAX_REPAIR_BYTES) return false
+        return RandomAccessFile(target, "rw").use { file ->
+            val start = ByteArray(12)
+            if (file.length() < start.size) return@use false
+            file.readFully(start)
+            val isMp4 = String(start, 4, 4, Charsets.US_ASCII) == "ftyp" &&
+                String(start, 8, 4, Charsets.US_ASCII) != "qt  "
+            if (isMp4) {
+                file.seek(8)
+                file.write("qt  ".toByteArray(Charsets.US_ASCII))
+            }
+            isMp4
+        }
+    }
+
+    private fun readUri(uri: Uri, info: VideoInfo) = info.repaired?.let(Uri::fromFile) ?: uri
+
+    private fun probeWithPlatform(uri: Uri): VideoInfo? {
         val extractor = MediaExtractor()
         val retriever = MediaMetadataRetriever()
         try {
             extractor.setDataSource(context, uri, null)
             val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
-            fun mime(format: MediaFormat) = format.getString(MediaFormat.KEY_MIME).orEmpty()
             val video = formats.firstOrNull { mime(it).startsWith("video/") } ?: return null
 
             retriever.setDataSource(context, uri)
             fun metadata(key: Int) = retriever.extractMetadata(key)?.toLongOrNull()?.takeIf { it > 0 }
             val duration = metadata(MediaMetadataRetriever.METADATA_KEY_DURATION) ?: return null
-            fun dimension(formatKey: String, metadataKey: Int): Int =
-                if (video.containsKey(formatKey) && video.getInteger(formatKey) > 0) video.getInteger(formatKey)
-                else metadata(metadataKey)?.toInt() ?: 0
-
-            return VideoInfo(
-                dimension(MediaFormat.KEY_WIDTH, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
-                dimension(MediaFormat.KEY_HEIGHT, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
+            val located = !retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION).isNullOrBlank()
+            return videoInfo(
+                uri,
+                video,
+                formats,
                 duration,
-                frameRate(video),
-                mime(video),
-                formats.map(::mime).filter { it.startsWith("audio/") },
-                !retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION).isNullOrBlank() ||
-                    context.contentResolver.openInputStream(uri)?.use(VideoMetadata::mayCarryLocation) != false
+                located,
+                metadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0,
+                metadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
             )
         } finally {
             extractor.release()
             retriever.release()
         }
+    }
+
+    private fun probeWithMedia3(uri: Uri): VideoInfo? {
+        val extractor = MediaExtractorCompat(context)
+        try {
+            extractor.setDataSource(uri, 0)
+            val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
+            val video = formats.firstOrNull { mime(it).startsWith("video/") } ?: return null
+            if (!video.containsKey(MediaFormat.KEY_DURATION)) return null
+            val duration = (video.getLong(MediaFormat.KEY_DURATION) / 1000).takeIf { it > 0 } ?: return null
+            return videoInfo(uri, video, formats, duration, located = false, width = 0, height = 0)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun mime(format: MediaFormat) = format.getString(MediaFormat.KEY_MIME).orEmpty()
+
+    /** [width] and [height] are used when the track doesn't say. */
+    private fun videoInfo(
+        uri: Uri,
+        video: MediaFormat,
+        formats: List<MediaFormat>,
+        durationMs: Long,
+        located: Boolean,
+        width: Int,
+        height: Int
+    ): VideoInfo {
+        fun number(key: String) = if (video.containsKey(key)) video.getInteger(key) else 0
+        return VideoInfo(
+            number(MediaFormat.KEY_WIDTH).takeIf { it > 0 } ?: width,
+            number(MediaFormat.KEY_HEIGHT).takeIf { it > 0 } ?: height,
+            durationMs,
+            frameRate(video),
+            mime(video),
+            formats.map(::mime).filter { it.startsWith("audio/") },
+            located || context.contentResolver.openInputStream(uri)?.use(VideoMetadata::mayCarryLocation) != false,
+            // PQ (HDR10) or HLG transfer
+            number(KEY_COLOR_TRANSFER).let {
+                it == MediaFormat.COLOR_TRANSFER_ST2084 || it == MediaFormat.COLOR_TRANSFER_HLG
+            }
+        )
     }
 
     /** False also when the file can't be parsed: [probe] then decides. */
@@ -127,10 +219,10 @@ internal class VideoTranscoder(private val context: Context) {
     }
 
     /** Like [transcode], but the encoded streams are only repackaged. */
-    fun remux(uri: Uri, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit) =
+    fun remux(uri: Uri, info: VideoInfo, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit) =
         export(output, isCancelled, onPercent) { thread, listener ->
             val transformer = builder(thread, listener).build()
-            transformer to { transformer.start(MediaItem.fromUri(uri), output.absolutePath) }
+            transformer to { transformer.start(MediaItem.fromUri(readUri(uri, info)), output.absolutePath) }
         }
 
     /** Blocks until [output] is written. Throws [MediaException] or [CancellationException]. */
@@ -139,11 +231,12 @@ internal class VideoTranscoder(private val context: Context) {
         info: VideoInfo,
         plan: VideoPlanner.Plan,
         output: File,
+        toneMapping: ToneMapping,
         isCancelled: () -> Boolean,
         onPercent: (Int) -> Unit
     ) = export(output, isCancelled, onPercent) { thread, listener ->
         val transformer = build(thread, plan, listener)
-        transformer to { transformer.start(composition(uri, info, plan), output.absolutePath) }
+        transformer to { transformer.start(composition(readUri(uri, info), info, plan, toneMapping), output.absolutePath) }
     }
 
     /** Runs one Media3 export on its own thread; [create] returns the transformer and how to start it. */
@@ -272,7 +365,12 @@ internal class VideoTranscoder(private val context: Context) {
         .setMuxerFactory(CompactMp4Muxer.Factory())
         .addListener(listener)
 
-    private fun composition(uri: Uri, info: VideoInfo, plan: VideoPlanner.Plan): Composition {
+    private fun composition(
+        uri: Uri,
+        info: VideoInfo,
+        plan: VideoPlanner.Plan,
+        toneMapping: ToneMapping
+    ): Composition {
         val effects = mutableListOf<Effect>()
         if (info.frameRate > plan.maxFrameRate) {
             effects += FrameDropEffect.createDefaultFrameDropEffect(plan.maxFrameRate.toFloat())
@@ -282,7 +380,16 @@ internal class VideoTranscoder(private val context: Context) {
             .setEffects(Effects(emptyList(), effects))
             .build()
         return Composition.Builder(EditedMediaItemSequence.Builder(item).build())
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .setHdrMode(
+                when (toneMapping) {
+                    // needs API 29 and an OpenGL ES 3 extension
+                    ToneMapping.OPEN_GL -> Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
+                    // needs API 31 and a decoder that tone-maps
+                    ToneMapping.DECODER -> Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC
+                    // washed-out colours, but it can be sent
+                    ToneMapping.NONE -> Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR
+                }
+            )
             .build()
     }
 
@@ -293,5 +400,8 @@ internal class VideoTranscoder(private val context: Context) {
         const val STALL_MS = 60_000L
         const val STOP_MS = 5_000L
         const val MIN_FREE_BYTES = 256L * 1024
+        const val MAX_REPAIR_BYTES = 512L * 1024 * 1024
+        // MediaFormat.KEY_COLOR_TRANSFER, readable before API 24 added the constant
+        const val KEY_COLOR_TRANSFER = "color-transfer"
     }
 }

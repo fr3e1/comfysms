@@ -95,6 +95,27 @@ class ScheduledSendStateTest {
         assertEquals(0, folder.root.list()!!.size)
     }
 
+    @Test fun aMessageBeingSentCannotBeEdited() {
+        schedule()
+        val state = process()
+        val message = state.begin(1)!!
+
+        assertFalse(state.edit(1) { throw AssertionError("opened while sending") })
+        assertEquals("hi", repo.rows[1]?.body)
+
+        state.finish(message, listOf("b"))
+        val opened = mutableListOf<List<String>>()
+        assertTrue(state.edit(1) { opened += it.recipients.toList() })
+        assertEquals(listOf(listOf("b")), opened)
+        assertNull(repo.rows[1])
+    }
+
+    @Test fun theRowIsKeptWhenTheEditorCannotOpen() {
+        schedule()
+        assertTrue(process().edit(1) { throw IllegalStateException() })
+        assertEquals("hi", repo.rows[1]?.body)
+    }
+
     @Test fun aRowDeletedOrReplacedMeanwhileIsLeftAlone() {
         schedule()
         val state = process()

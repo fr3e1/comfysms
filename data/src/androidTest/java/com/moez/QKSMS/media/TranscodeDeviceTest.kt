@@ -41,6 +41,7 @@ class TranscodeDeviceTest {
     private val input = File(context.filesDir, "in")
     private val videos = VideoTranscoder(context)
     private val images = ImagePreparer(context)
+    private val gifs = GifPreparer(context)
 
     private class FileSource(val file: File) : SourceMedia {
         override fun ownFile(): File? = null
@@ -57,21 +58,23 @@ class TranscodeDeviceTest {
         override fun <T> withImage(source: SourceMedia, maxEdge: Int, block: (ImageEncoder) -> T): T =
             images.withImage(source.uri(), maxEdge, block)
         override fun scaleGif(source: SourceMedia, maxEdge: Int, shouldStop: () -> Boolean): ByteArray =
-            error("no GIF here")
+            gifs.scale(source.uri(), maxEdge, shouldStop)
         override fun remux(
             source: SourceMedia,
+            info: VideoInfo,
             output: File,
             isCancelled: () -> Boolean,
             onPercent: (Int) -> Unit
-        ) = videos.remux(source.uri(), output, isCancelled, onPercent)
+        ) = videos.remux(source.uri(), info, output, isCancelled, onPercent)
         override fun transcode(
             source: SourceMedia,
             info: VideoInfo,
             plan: VideoPlanner.Plan,
             output: File,
+            toneMapping: ToneMapping,
             isCancelled: () -> Boolean,
             onPercent: (Int) -> Unit
-        ) = videos.transcode(source.uri(), info, plan, output, isCancelled, onPercent)
+        ) = videos.transcode(source.uri(), info, plan, output, toneMapping, isCancelled, onPercent)
     }
 
     private fun prepare(name: String, limitKb: Int): PreparedFile {
@@ -118,6 +121,7 @@ class TranscodeDeviceTest {
         assertTrue(report, result.sizeBytes <= limitKb * 1024)
         assertTrue(report, padding < 1024)
         assertEquals(report, null, location)
+        assertTrue("sound was lost: $report", report.contains("audio=yes"))
     }
 
     private fun checkAll(name: String) {
@@ -153,6 +157,22 @@ class TranscodeDeviceTest {
             assertTrue(report, maxOf(bounds.outWidth, bounds.outHeight) >= ImageFit.PREFERRED_EDGE)
             assertTrue(report, result.sizeBytes <= limit * 1024)
         }
+    }
+
+    @Test fun quickTimeLayoutIsSentWithoutLocation() = checkVideo("qt.mp4", 600)
+
+    @Test fun quickTimeMovieIsSentWithoutLocation() = checkVideo("realqt.mov", 600)
+
+    /** Delays in hundredths of a second, from the graphic control blocks. */
+    private fun delays(gif: ByteArray): List<Int> = (0 until gif.size - 7)
+        .filter { gif[it] == 0x21.toByte() && gif[it + 1] == 0xF9.toByte() && gif[it + 2] == 4.toByte() }
+        .map { (gif[it + 4].toInt() and 0xFF) + 256 * (gif[it + 5].toInt() and 0xFF) }
+
+    @Test fun shrunkGifKeepsItsDelays() {
+        val source = delays(File(input, "anim.gif").readBytes())
+        val result = delays(prepare("anim.gif", 600).file.readBytes())
+        Log.i(TAG, "RESULT anim.gif delays in=$source out=$result")
+        assertEquals(source, result)
     }
 
     private companion object {

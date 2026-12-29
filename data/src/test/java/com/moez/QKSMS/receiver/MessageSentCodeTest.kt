@@ -52,4 +52,10 @@ class MessageSentCodeTest {
         assertEquals(MmsSendError.CODE_BUILD_FAILED, code(local = MmsSendError.CODE_BUILD_FAILED, result = 0))
         assertEquals(MmsSendError.CODE_TOO_LARGE, code(local = MmsSendError.CODE_TOO_LARGE))
     }
+
+    @Test fun anHttpErrorIsARefusalButADroppedConnectionIsNot() {
+        org.junit.Assert.assertEquals(9004, MessageSentReceiver.failureCode(0, 4, null, 500))
+        org.junit.Assert.assertEquals(4, MessageSentReceiver.failureCode(0, 4, null, 0))
+        org.junit.Assert.assertEquals(9001, MessageSentReceiver.failureCode(9001, 4, null, 500))
+    }
 }

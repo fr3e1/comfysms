@@ -47,6 +47,15 @@ class ImageMetadataTest {
         assertNull(ImageMetadata.cleanGif(ByteArray(3)))
     }
 
+    @Test fun webpLosesExifAndXmpButKeepsItsFrames() {
+        for (chunk in listOf("EXIF", "XMP ")) {
+            val cleaned = ImageMetadata.cleanWebp(TestImages.webp(200, 0x0E, chunk))!!
+            // header, VP8X and the frame chunk: the flags keep "animated" only, the RIFF size matches
+            assertArrayEquals(TestImages.webp(190, 0x02), cleaned)
+        }
+        assertNull(ImageMetadata.cleanWebp(TestImages.webp(200, 2).copyOf(150)))
+    }
+
     @Test fun webpWithExifOrXmpIsNotClean() {
         assertTrue(ImageMetadata.isCleanWebp(TestImages.webp(200, 2)))
         assertFalse(ImageMetadata.isCleanWebp(TestImages.webp(200, 2, "EXIF")))
