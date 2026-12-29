@@ -66,6 +66,10 @@ class DownloadCoordinatorTest {
             removed += contentId
         }
         override fun now() = time
+        var blocked = false
+        var parseFailures: Int? = null
+        override fun isBlocked(contentId: Long) = blocked
+        override fun takeParseFailures(contentId: Long) = parseFailures.also { parseFailures = null }
     }
 
     private val fake = Fake()
@@ -154,11 +158,32 @@ class DownloadCoordinatorTest {
         assertEquals(MmsDownloadPolicy.STATUS_GONE, status)
     }
 
-    @Test fun blockedSenderIsRetriedSilently() {
+    @Test fun unparseableBodyIsRetriedTwiceThenWaitsForATap() {
+        for (failures in 1..2) {
+            fake.parseFailures = failures
+            coordinator.onDownloadFailed(1, 0, failures, Outcome.TRANSIENT)
+            assertEquals(DownloadCoordinator.STAGE_RETRY, fake.work!!.second)
+        }
+        fake.parseFailures = 3
+        coordinator.onDownloadFailed(1, 0, 3, Outcome.TRANSIENT)
+        assertNull(fake.work)
+        assertEquals(MmsDownloadPolicy.STATUS_FAILED, status)
+        coordinator.retry(1, 0)
+        assertEquals(listOf(1), fake.downloads)
+    }
+
+    @Test fun networkFailuresKeepTheNormalPolicyAfterParseFailures() {
+        coordinator.onDownloadFailed(1, 0, 7, Outcome.TRANSIENT)
+        assertEquals(DownloadCoordinator.STAGE_RETRY, fake.work!!.second)
+    }
+
+    @Test fun blockedSenderIsNotFetchedAgain() {
+        fake.blocked = true
         fake.thread = null
         coordinator.onDownloadFailed(1, 0, 1, Outcome.TRANSIENT)
+        assertNull(fake.work)
+        assertEquals(MmsDownloadPolicy.STATUS_FAILED, status)
         assertEquals(emptyList<Long>(), fake.notified)
-        assertEquals(DownloadCoordinator.STAGE_RETRY, fake.work!!.second)
     }
 
     @Test fun tapRetriesOnlyAFailedDownload() {

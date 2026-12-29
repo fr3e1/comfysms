@@ -157,10 +157,16 @@ class MmsDownloadManagerImpl @Inject constructor(
             .downloadMultimediaMessage(context, location, contentUri, configOverrides, pendingIntent)
     }
 
+    override fun isBlocked(contentId: Long): Boolean = isBlockedSender(senderOf(contentId))
+
+    override fun takeParseFailures(contentId: Long): Int? = ParseFailures.take(context, contentId)
+
+    private fun isBlockedSender(sender: String) =
+        sender.isNotEmpty() && blockingClient.shouldBlock(sender).blockingGet() is BlockingClient.Action.Block
+
     override fun surface(contentId: Long): Long? {
         val sender = senderOf(contentId)
-        if (sender.isNotEmpty() && blockingClient.shouldBlock(sender).blockingGet() is BlockingClient.Action.Block)
-            return null
+        if (isBlockedSender(sender)) return null
 
         var threadId = context.contentResolver
             .query(uriOf(contentId), arrayOf(Mms.THREAD_ID), null, null, null)
@@ -184,6 +190,7 @@ class MmsDownloadManagerImpl @Inject constructor(
      * Removes only Realm objects. The provider thread is never touched: it may hold messages not synced yet.
      */
     override fun removePlaceholder(contentId: Long) {
+        ParseFailures.clear(context, contentId)
         Realm.getDefaultInstance().use { realm ->
             realm.refresh()
             val placeholders = realm.where(Message::class.java)

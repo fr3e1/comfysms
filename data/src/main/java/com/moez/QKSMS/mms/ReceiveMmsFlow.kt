@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.mms
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy.Outcome
 import timber.log.Timber
+import java.io.IOException
 
 /** What a downloaded m-retrieve-conf holds; [hasContent] means it has a part other than SMIL. */
 data class Retrieved(val retrieveStatus: Int, val hasContent: Boolean)
@@ -32,8 +33,10 @@ data class Retrieved(val retrieveStatus: Int, val hasContent: Boolean)
 class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
 
     interface Steps<M : Any> {
-        /** Null when the file is missing, empty or not an m-retrieve-conf. */
+        /** Null when the file is missing or empty; throws when its content can't be parsed. */
         fun read(): Retrieved?
+        /** Called before [downloadFailed] when a body arrived but can't be parsed. */
+        fun parseFailed()
         /** The provider id of the stored message (new or already there), or null when it couldn't be stored. */
         fun store(): Long?
         fun sync(id: Long): M?
@@ -57,7 +60,16 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
         val result = MmsDownloadPolicy.outcomeOfResult(resultCode)
         if (result != Outcome.OK) return fail(result)
 
-        val retrieved = attempt("read") { steps.read() } ?: return fail(Outcome.TRANSIENT)
+        val retrieved = try {
+            steps.read()
+        } catch (e: IOException) {
+            log("read", e)
+            null
+        } catch (t: Throwable) { // also OutOfMemoryError and StackOverflowError
+            log("parse", t)
+            attempt("count") { steps.parseFailed() }
+            null
+        } ?: return fail(Outcome.TRANSIENT)
         // an accepted message is stored even without parts (subject only, or empty): retrying would lose it
         val accepted = retrieved.retrieveStatus == STATUS_ABSENT || retrieved.retrieveStatus == STATUS_OK
         if (!retrieved.hasContent && !accepted)
@@ -85,8 +97,12 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
 
     private fun <T> attempt(what: String, block: () -> T): T? = try {
         block()
-    } catch (e: Exception) {
-        Timber.e("mms receive: $what failed: ${e.javaClass.simpleName}") // log-ok: exception class name
+    } catch (t: Throwable) { // an Error must not skip the cleanup either
+        log(what, t)
         null
+    }
+
+    private fun log(what: String, t: Throwable) {
+        Timber.e("mms receive: $what failed: ${t.javaClass.simpleName}") // log-ok: exception class name
     }
 }
