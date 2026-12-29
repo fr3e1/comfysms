@@ -50,8 +50,10 @@ class MessageSentReceiver : BroadcastReceiver() {
          * The error code to record for a send result, or null when the message was sent. [responseStatus] is the
          * MMSC's answer, null when there is none. Partial success counts as sent: a resend would reach some twice.
          */
-        fun failureCode(localError: Int, resultCode: Int, responseStatus: Int?): Int? = when {
+        fun failureCode(localError: Int, resultCode: Int, responseStatus: Int?, httpStatus: Int = 0): Int? = when {
             localError > 0 -> localError
+            // The platform reports a dropped connection and a refusal by the MMSC alike; only a refusal has a status
+            resultCode == SmsManager.MMS_ERROR_HTTP_FAILURE && httpStatus >= 400 -> MmsSendError.CODE_REJECTED
             resultCode != Activity.RESULT_OK -> resultCode
             responseStatus == null || MmsSendError.isAccepted(responseStatus) -> null
             responseStatus == PduHeaders.RESPONSE_STATUS_ERROR_TRANSIENT_PARTIAL_SUCCESS -> null
@@ -100,7 +102,8 @@ class MessageSentReceiver : BroadcastReceiver() {
             return
         }
 
-        val failure = failureCode(intent.getIntExtra(EXTRA_LOCAL_ERROR, 0), resultCode, responseStatus(intent))
+        val failure = failureCode(intent.getIntExtra(EXTRA_LOCAL_ERROR, 0), resultCode, responseStatus(intent),
+            intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0))
         Timber.v("resultcode: $resultCode, failure: $failure")
 
         MmsSendWatchdogWorker.cancel(context, messageId)
