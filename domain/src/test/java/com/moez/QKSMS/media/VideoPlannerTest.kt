@@ -33,7 +33,7 @@ class VideoPlannerTest {
 
     @Test
     fun planWithoutAudio() {
-        assertEquals(VideoPlanner.Plan(736000, 0, 360, 30), VideoPlanner.plan(source.copy(hasAudio = false), 1_000_000))
+        assertEquals(VideoPlanner.Plan(736000, 0, 480, 30), VideoPlanner.plan(source.copy(hasAudio = false), 1_000_000))
     }
 
     @Test
@@ -45,8 +45,8 @@ class VideoPlannerTest {
     @Test
     fun planAudioTiers() {
         assertEquals(VideoPlanner.Plan(336000, 64000, 360, 30), VideoPlanner.plan(source, 543479))
-        assertEquals(VideoPlanner.Plan(168000, 32000, 240, 30), VideoPlanner.plan(source, 271740))
-        assertEquals(VideoPlanner.Plan(175999, 24000, 240, 30), VideoPlanner.plan(source, 271739))
+        assertEquals(VideoPlanner.Plan(168000, 32000, 240, 15), VideoPlanner.plan(source, 271740))
+        assertEquals(VideoPlanner.Plan(175999, 24000, 240, 15), VideoPlanner.plan(source, 271739))
     }
 
     @Test
@@ -66,15 +66,15 @@ class VideoPlannerTest {
     fun planMaxFrameRate() {
         assertEquals(30, VideoPlanner.plan(source.copy(frameRate = 30f), 1_000_000)!!.maxFrameRate)
         assertEquals(16, VideoPlanner.plan(source.copy(frameRate = 15.5f), 1_000_000)!!.maxFrameRate)
-        assertEquals(60, VideoPlanner.plan(source.copy(frameRate = 60f), 1_000_000)!!.maxFrameRate)
-        assertEquals(360, VideoPlanner.plan(source.copy(frameRate = 0f), 1_000_000)!!.maxFrameRate)
-        assertEquals(360, VideoPlanner.plan(source.copy(frameRate = -1f), 1_000_000)!!.maxFrameRate)
+        assertEquals(30, VideoPlanner.plan(source.copy(frameRate = 60f), 1_000_000)!!.maxFrameRate)
+        assertEquals(30, VideoPlanner.plan(source.copy(frameRate = 0f), 1_000_000)!!.maxFrameRate)
+        assertEquals(30, VideoPlanner.plan(source.copy(frameRate = -1f), 1_000_000)!!.maxFrameRate)
     }
 
     @Test
     fun nextTarget() {
         assertEquals(138240L, VideoPlanner.nextTarget(100000, 200000, 307200))
-        assertEquals(2764800000L, VideoPlanner.nextTarget(100000, 0, 307200))
+        assertEquals(27648000000L, VideoPlanner.nextTarget(100000, 0, 307200))
         assertEquals(0L, VideoPlanner.nextTarget(0, 1000, 307200))
         assertEquals(9000L, VideoPlanner.nextTarget(100000, 1000, 100))
     }

@@ -35,7 +35,8 @@ object MediaBudget {
         if (items.isEmpty()) return Result.Ok(emptyList())
 
         val needs = items.map { if (it.kind == Kind.FIXED) it.sourceBytes else it.minBytes }
-        val totalNeed = needs.sum()
+        // Saturate: a wrapped (negative) sum would accept attachments that cannot fit.
+        val totalNeed = needs.fold(0L) { sum, need -> if (need > Long.MAX_VALUE - sum) Long.MAX_VALUE else sum + need }
         if (totalNeed > usableBytes) return Result.TooLarge(totalNeed)
 
         val caps = items.mapIndexed { index, item ->
@@ -48,7 +49,11 @@ object MediaBudget {
         while (open.isNotEmpty() && remaining > 0) {
             val totalWeight = open.sumOf { items[it].kind.weight }
             if (totalWeight == 0) break
-            val shares = open.map { idx -> remaining * items[idx].kind.weight / totalWeight }
+            // floor(remaining * weight / totalWeight) without overflowing the multiplication.
+            val shares = open.map { idx ->
+                val weight = items[idx].kind.weight
+                remaining / totalWeight * weight + remaining % totalWeight * weight / totalWeight
+            }
             val raisable = open.mapIndexed { i, idx -> idx to shares[i] }.filter { (idx, share) ->
                 caps[idx] - given[idx] <= share
             }.map { it.first }

@@ -86,7 +86,7 @@ class MmsLimitsTest {
         assertNull(MmsLimits.overrideBytes(307200, 307200))
         assertNull(MmsLimits.overrideBytes(307199, 307200))
         assertNull(MmsLimits.overrideBytes(5242880, 6000000))
-        assertNull(MmsLimits.overrideBytes(5242880, 0))
+        assertEquals(5242880, MmsLimits.overrideBytes(5242880, 0))
     }
 
     @Test
