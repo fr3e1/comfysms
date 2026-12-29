@@ -169,7 +169,7 @@ class MmsDownloadPolicyTest {
     @Test
     fun decideOneBelowMaxAttemptsRetries() {
         assertEquals(
-            MmsDownloadPolicy.Decision.Retry(60_000L),
+            MmsDownloadPolicy.Decision.Retry(10_800_000L),
             MmsDownloadPolicy.decide(29, 0, 0, MmsDownloadPolicy.Outcome.TRANSIENT)
         )
     }
@@ -223,9 +223,9 @@ class MmsDownloadPolicyTest {
     }
 
     @Test
-    fun decideAttemptManyRetriesAfter180Minutes() {
+    fun decideAboveMaxAttemptsGivesUpNotGone() {
         assertEquals(
-            MmsDownloadPolicy.Decision.Retry(10_800_000L),
+            MmsDownloadPolicy.Decision.GiveUp(false),
             MmsDownloadPolicy.decide(100, 0, 0, MmsDownloadPolicy.Outcome.TRANSIENT)
         )
     }
