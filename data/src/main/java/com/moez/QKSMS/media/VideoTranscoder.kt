@@ -39,7 +39,6 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -92,7 +91,8 @@ internal class VideoTranscoder(private val context: Context) {
                 frameRate(video),
                 mime(video),
                 formats.map(::mime).filter { it.startsWith("audio/") },
-                !retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION).isNullOrBlank()
+                !retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION).isNullOrBlank() ||
+                    context.contentResolver.openInputStream(uri)?.use(VideoMetadata::mayCarryLocation) != false
             )
         } finally {
             extractor.release()
@@ -268,8 +268,8 @@ internal class VideoTranscoder(private val context: Context) {
 
     private fun builder(thread: HandlerThread, listener: Transformer.Listener) = Transformer.Builder(context)
         .setLooper(thread.looper)
-        // no location or other metadata of the source leaves the phone
-        .setMuxerFactory(InAppMp4Muxer.Factory { entries -> entries.clear() })
+        // no padding, and no location or other metadata of the source
+        .setMuxerFactory(CompactMp4Muxer.Factory())
         .addListener(listener)
 
     private fun composition(uri: Uri, info: VideoInfo, plan: VideoPlanner.Plan): Composition {

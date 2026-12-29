@@ -178,6 +178,18 @@ class MediaPipelineTest {
         assertTrue(result.items.all { it.mimeType == "image/jpeg" && it.file.length() == 10_000L })
     }
 
+    /** Noise: size falls much faster than the area when it is scaled down. */
+    @Test fun imageWellUnderBudgetStepsBackUp() {
+        val sizes = mutableListOf<Int>()
+        codecs.imageSize = { step ->
+            (Math.pow(step.maxEdge / 1024.0, 3.0) * step.quality * 3_000).toInt().also { sizes += it }
+        }
+        val result = run(Source(bytes(jpeg, 5_000_000)))
+        val size = result.items.single().sizeBytes
+        assertTrue("$sizes", size >= LIMIT * 0.7 && size <= LIMIT)
+        assertTrue(sizes.size <= 10)
+    }
+
     @Test fun imageThatNeverFitsIsTooLarge() {
         codecs.imageSize = { LIMIT }
         assertEquals(MediaProblem.TooLarge(300), problem(Source(bytes(jpeg, 500_000))))
