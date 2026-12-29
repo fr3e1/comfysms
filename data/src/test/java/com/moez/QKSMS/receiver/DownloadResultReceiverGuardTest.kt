@@ -43,4 +43,18 @@ class DownloadResultReceiverGuardTest {
         assertTrue(source.contains("BroadcastUtils.addClassName("))
         assertTrue(source.contains("download.getComponent() == null"))
     }
+
+    private fun mmsSources(): List<File> {
+        val relative = "src/main/java/com/moez/QKSMS/mms"
+        return listOf(File(relative), File("data/$relative")).first { it.isDirectory }.listFiles()!!.toList()
+    }
+
+    @Test fun retriedDownloadsTargetTheManifestReceiverClass() {
+        val source = mmsSources().first { it.name == "MmsDownloadManagerImpl.kt" }.readText()
+        assertTrue(source.contains("Intent(context, MmsReceivedReceiver::class.java)"))
+    }
+
+    @Test fun downloadsNeverDeleteProviderConversations() {
+        mmsSources().forEach { assertFalse(it.name, it.readText().contains("deleteConversations(")) }
+    }
 }

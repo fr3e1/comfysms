@@ -56,8 +56,6 @@ import com.klinker.android.send_message.Settings;
 import com.klinker.android.send_message.SmsManagerFactory;
 import com.klinker.android.send_message.Utils;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -83,7 +81,6 @@ public class PushReceiver extends BroadcastReceiver {
 
     static final int COLUMN_CONTENT_LOCATION      = 0;
 
-    private static Set<String> downloadedUrls = new HashSet<String>();
     private static final ExecutorService PUSH_RECEIVER_EXECUTOR = Executors.newSingleThreadExecutor();
 
     private class ReceivePushTask extends AsyncTask<Intent,Void,Void> {
@@ -112,8 +109,14 @@ public class PushReceiver extends BroadcastReceiver {
 
             // Get raw PDU push-data from the message and parse it
             byte[] pushData = intent.getByteArrayExtra("data");
-            PduParser parser = new PduParser(pushData);
-            GenericPdu pdu = parser.parse();
+            GenericPdu pdu = null;
+            try {
+                if (pushData != null) {
+                    pdu = new PduParser(pushData).parse();
+                }
+            } catch (RuntimeException e) {
+                Timber.e("unreadable PUSH data: %s", e.getClass().getSimpleName());
+            }
 
             if (null == pdu) {
                 Timber.e("Invalid PUSH data");
@@ -180,87 +183,79 @@ public class PushReceiver extends BroadcastReceiver {
                             }
                         }
 
-                        if (!isDuplicateNotification(mContext, nInd)) {
-                            // Save the pdu. If we can start downloading the real pdu immediately,
-                            // don't allow persist() to create a thread for the notificationInd
-                            // because it causes UI jank.
-                            boolean group;
+                        if (onNotificationInd(mContext, nInd, subId)) {
+                            break;
+                        }
 
-                            try {
-                                group = com.klinker.android.send_message.Transaction.settings.getGroup();
-                            } catch (Exception e) {
-                                group = PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("group_message", true);
+                        // Save the pdu. If we can start downloading the real pdu immediately,
+                        // don't allow persist() to create a thread for the notificationInd
+                        // because it causes UI jank.
+                        boolean group;
+
+                        try {
+                            group = com.klinker.android.send_message.Transaction.settings.getGroup();
+                        } catch (Exception e) {
+                            group = PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("group_message", true);
+                        }
+
+                        Uri uri = p.persist(pdu, Inbox.CONTENT_URI,
+                                !NotificationTransaction.allowAutoDownload(mContext),
+                                group,
+                                null,
+                                subId);
+
+                        String location;
+                        try {
+                            location = getContentLocation(mContext, uri);
+                        } catch (MmsException ex) {
+                            location = p.getContentLocationFromPduHeader(pdu);
+                            if (TextUtils.isEmpty(location)) {
+                                throw ex;
                             }
+                        }
 
-                            Uri uri = p.persist(pdu, Inbox.CONTENT_URI,
-                                    !NotificationTransaction.allowAutoDownload(mContext),
-                                    group,
-                                    null,
-                                    subId);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            Timber.v("receiving on a lollipop+ device");
+                            boolean useSystem = true;
 
-                            String location;
-                            try {
-                                location = getContentLocation(mContext, uri);
-                            } catch (MmsException ex) {
-                                location = p.getContentLocationFromPduHeader(pdu);
-                                if (TextUtils.isEmpty(location)) {
-                                    throw ex;
-                                }
-                            }
-
-                            if (downloadedUrls.contains(location)) {
-                                Timber.v("already added this download, don't download again");
-                                return;
+                            if (com.klinker.android.send_message.Transaction.settings != null) {
+                                useSystem = com.klinker.android.send_message.Transaction.settings
+                                        .getUseSystemSending();
                             } else {
-                                downloadedUrls.add(location);
+                                useSystem = PreferenceManager.getDefaultSharedPreferences(mContext)
+                                        .getBoolean("system_mms_sending", useSystem);
                             }
 
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                                Timber.v("receiving on a lollipop+ device");
-                                boolean useSystem = true;
-
-                                if (com.klinker.android.send_message.Transaction.settings != null) {
-                                    useSystem = com.klinker.android.send_message.Transaction.settings
-                                            .getUseSystemSending();
-                                } else {
-                                    useSystem = PreferenceManager.getDefaultSharedPreferences(mContext)
-                                            .getBoolean("system_mms_sending", useSystem);
-                                }
-
-                                if (useSystem) {
-                                    DownloadManager.getInstance().downloadMultimediaMessage(mContext, location, uri, true, subId);
-                                } else {
-                                    Timber.v("receiving with lollipop method");
-                                    MmsRequestManager requestManager = new MmsRequestManager(mContext);
-                                    DownloadRequest request = new DownloadRequest(requestManager,
-                                            Utils.getDefaultSubscriptionId(),
-                                            location, uri, null, null,
-                                            null, mContext);
-                                    MmsNetworkManager manager = new MmsNetworkManager(mContext, Utils.getDefaultSubscriptionId());
-                                    request.execute(mContext, manager);
-                                }
+                            if (useSystem) {
+                                DownloadManager.getInstance().downloadMultimediaMessage(mContext, location, uri, true, subId);
                             } else {
-                                if (NotificationTransaction.allowAutoDownload(mContext)) {
-                                    // Start service to finish the notification transaction.
-                                    Intent svc = new Intent(mContext, TransactionService.class);
-                                    svc.putExtra(TransactionBundle.URI, uri.toString());
-                                    svc.putExtra(TransactionBundle.TRANSACTION_TYPE,
-                                            Transaction.NOTIFICATION_TRANSACTION);
-                                    svc.putExtra(TransactionBundle.LOLLIPOP_RECEIVING,
-                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP);
-                                    mContext.startService(svc);
-                                } else {
-                                    Intent notificationBroadcast = new Intent(com.klinker.android.send_message.Transaction.NOTIFY_OF_MMS);
-                                    notificationBroadcast.putExtra("receive_through_stock", true);
-                                    BroadcastUtils.sendExplicitBroadcast(
-                                            mContext,
-                                            notificationBroadcast,
-                                            com.klinker.android.send_message.Transaction.NOTIFY_OF_MMS);
-                                }
+                                Timber.v("receiving with lollipop method");
+                                MmsRequestManager requestManager = new MmsRequestManager(mContext);
+                                DownloadRequest request = new DownloadRequest(requestManager,
+                                        Utils.getDefaultSubscriptionId(),
+                                        location, uri, null, null,
+                                        null, mContext);
+                                MmsNetworkManager manager = new MmsNetworkManager(mContext, Utils.getDefaultSubscriptionId());
+                                request.execute(mContext, manager);
                             }
-                        } else if (LOCAL_LOGV) {
-                            Timber.v("Skip downloading duplicate message: "
-                                    + new String(nInd.getContentLocation()));
+                        } else {
+                            if (NotificationTransaction.allowAutoDownload(mContext)) {
+                                // Start service to finish the notification transaction.
+                                Intent svc = new Intent(mContext, TransactionService.class);
+                                svc.putExtra(TransactionBundle.URI, uri.toString());
+                                svc.putExtra(TransactionBundle.TRANSACTION_TYPE,
+                                        Transaction.NOTIFICATION_TRANSACTION);
+                                svc.putExtra(TransactionBundle.LOLLIPOP_RECEIVING,
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP);
+                                mContext.startService(svc);
+                            } else {
+                                Intent notificationBroadcast = new Intent(com.klinker.android.send_message.Transaction.NOTIFY_OF_MMS);
+                                notificationBroadcast.putExtra("receive_through_stock", true);
+                                BroadcastUtils.sendExplicitBroadcast(
+                                        mContext,
+                                        notificationBroadcast,
+                                        com.klinker.android.send_message.Transaction.NOTIFY_OF_MMS);
+                            }
                         }
                         break;
                     }
@@ -277,6 +272,14 @@ public class PushReceiver extends BroadcastReceiver {
                 Timber.v("PUSH Intent processed.");
             }
         }
+    }
+
+    /**
+     * Takes over an M-Notification.ind, after the transaction id has been appended to its location.
+     * Runs on the push executor. Returns false to store and download it here.
+     */
+    protected boolean onNotificationInd(Context context, NotificationInd ind, int subId) throws MmsException {
+        return false;
     }
 
     @Override
@@ -365,31 +368,5 @@ public class PushReceiver extends BroadcastReceiver {
         }
 
         return -1;
-    }
-
-    private static boolean isDuplicateNotification(
-            Context context, NotificationInd nInd) {
-        byte[] rawLocation = nInd.getContentLocation();
-        if (rawLocation != null) {
-            String location = new String(rawLocation);
-            String selection = Mms.CONTENT_LOCATION + " = ?";
-            String[] selectionArgs = new String[] { location };
-            Cursor cursor = SqliteWrapper.query(
-                    context, context.getContentResolver(),
-                    Mms.CONTENT_URI, new String[] { Mms._ID },
-                    selection, selectionArgs, null);
-            if (cursor != null) {
-                try {
-                    if (cursor.getCount() > 0) {
-                        // We already received the same notification before.
-                        cursor.close();
-                        //return true;
-                    }
-                } finally {
-                    cursor.close();
-                }
-            }
-        }
-        return false;
     }
 }
