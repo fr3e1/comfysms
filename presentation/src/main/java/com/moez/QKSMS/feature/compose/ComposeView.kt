@@ -120,5 +120,6 @@ interface ComposeView : QkView<ComposeState> {
     fun showReactionFeedback(kind: ReactionFeedback.Kind, targetMessageId: Long, delayMs: Int)
     fun startSpeechRecognition()
     fun focusMessage()
+    fun isClosing(): Boolean
     fun showMediaProblem(problem: MediaProblem)
 }

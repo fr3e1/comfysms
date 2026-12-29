@@ -568,7 +568,6 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
     override fun onStart() {
         super.onStart()
-        activityVisibleIntent.onNext(true)
 
         // if first time stt icon is shown (since setting reset), pop up an instruction toast
         if (prefs.showStt.get() &&
@@ -579,6 +578,11 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             prefs.showSttOffsetX.set(Float.MAX_VALUE)
             prefs.showSttOffsetY.set(Float.MAX_VALUE)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityVisibleIntent.onNext(true)  // paired with onPause
     }
 
     override fun onPause() {
@@ -738,6 +742,11 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         }
 
         renderSending(state.preparing, canCancel, locked)
+        // a keyboard attachment still being copied belongs to the message
+        if (state.copyingKeyboard) {
+            binding.send.isEnabled = false
+            binding.scheduledSend.isEnabled = false
+        }
 
         // if scheduling mode is set, show schedule dialog
         if (state.scheduling)
@@ -1090,6 +1099,8 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         cameraDestination = savedInstanceState.getParcelable(ComposeView.CAMERA_DESTINATION_KEY)
         super.onRestoreInstanceState(savedInstanceState)
     }
+
+    override fun isClosing(): Boolean = isFinishing || isDestroyed
 
     override fun focusMessage() {
         binding.message.requestFocus()

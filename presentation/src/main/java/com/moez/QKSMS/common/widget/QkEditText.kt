@@ -101,7 +101,8 @@ class QkEditText @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
             }
 
-            true
+            // no way to read it: say so to the keyboard instead of swallowing it
+            false
         }
 
         return InputConnectionCompat.createWrapper(inputConnection, editorInfo, callback)

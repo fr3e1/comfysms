@@ -182,8 +182,6 @@ class MessagesAdapter @Inject constructor(
 
     // layout defaults, captured before the first override so a recycled view can go back to them
     private var defaultOutTextColors: ColorStateList? = null
-    private var defaultOutLinkColors: ColorStateList? = null
-    private var defaultInLinkColors: ColorStateList? = null
 
     /** Sets the conversation whose background and matched bubble colours the list follows (0 = global). */
     fun setChatThreadId(threadId: Long) {
@@ -402,16 +400,14 @@ class MessagesAdapter @Inject constructor(
             body.apply {
                 if (defaultOutTextColors == null) {
                     defaultOutTextColors = textColors
-                    defaultOutLinkColors = linkTextColors
                 }
                 if (BubbleFills.forcesTextColor(matched, prefs.bubbleOutColor.get())) {
                     setTextColor(BubbleColors.textColor(bubbleFill))
-                    if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
-                    else setLinkTextColor(defaultOutLinkColors)
                 } else {
                     setTextColor(defaultOutTextColors)
-                    setLinkTextColor(defaultOutLinkColors)
                 }
+                // links take the text colour (they are underlined): an accent can vanish on a bubble
+                setLinkTextColor(textColors)
                 highlightColor = theme.theme.withAlpha(0x5d)
             }
         } else {
@@ -440,12 +436,8 @@ class MessagesAdapter @Inject constructor(
             }
 
             body.apply {
-                if (defaultInLinkColors == null) {
-                    defaultInLinkColors = linkTextColors
-                }
                 setTextColor(BubbleColors.textColor(bubbleFill))
-                if (matched != null) setLinkTextColor(BubbleColors.textColor(bubbleFill))
-                else setLinkTextColor(defaultInLinkColors)
+                setLinkTextColor(textColors)
                 highlightColor = R.attr.bubbleColor.withAlpha(0x5d)
             }
         }
@@ -586,7 +578,7 @@ class MessagesAdapter @Inject constructor(
             clicks.filter { !toggleIfSelecting(holder) }.subscribe(partClicks)
         }
 
-        showEmojiReactions(reactions, reactionText, message)
+        showEmojiReactions(holder, reactions, reactionText, message)
 
         bindDownloadState(holder.itemView, body, parts, message)
 
@@ -637,7 +629,7 @@ class MessagesAdapter @Inject constructor(
         }
     }
 
-    private fun showEmojiReactions(reactionsContainer: View, reactionTextView: TextView, message: Message) {
+    private fun showEmojiReactions(holder: QkViewHolder, reactionsContainer: View, reactionTextView: TextView, message: Message) {
         val reactions = message.emojiReactions.filter { ReactionSender.isDisplayed(it.senderAddress) }
         val hasReactions = reactions.isNotEmpty()
 
@@ -654,7 +646,9 @@ class MessagesAdapter @Inject constructor(
 
             val previousText = shownChipText.put(message.id, reactionText)
             reactionTextView.text = reactionText
-            reactionTextView.setOnClickListener { reactionClicks.onNext(message.id) }
+            reactionTextView.setOnClickListener {
+                if (!toggleIfSelecting(holder)) reactionClicks.onNext(message.id)
+            }
             reactionsContainer.setVisible(true)
             if (previousText != null && previousText != reactionText) reactionsContainer.morphIn(motionPolicy)
         } else {
