@@ -35,8 +35,12 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
     interface Steps<M : Any> {
         /** Null when the file is missing or empty; throws when its content can't be parsed. */
         fun read(): Retrieved?
-        /** Called before [downloadFailed] when a body arrived but can't be parsed. */
-        fun parseFailed()
+        /** Called before [downloadFailed] when a body arrived but can't be parsed or stored. */
+        fun badBody()
+        /** Whether there is too little space to store the message. */
+        fun isStorageFull(): Boolean
+        /** The file is kept to be stored later: show that, and don't download again meanwhile. */
+        fun waitForSpace()
         /** The provider id of the stored message (new or already there), or null when it couldn't be stored. */
         fun store(): Long?
         fun sync(id: Long): M?
@@ -67,7 +71,7 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
             null
         } catch (t: Throwable) { // also OutOfMemoryError and StackOverflowError
             log("parse", t)
-            attempt("count") { steps.parseFailed() }
+            attempt("count") { steps.badBody() }
             null
         } ?: return fail(Outcome.TRANSIENT)
         // an accepted message is stored even without parts (subject only, or empty): retrying would lose it
@@ -76,8 +80,7 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
             return fail(MmsDownloadPolicy.outcomeOfRetrieve(retrieved.retrieveStatus, false))
 
         val lastRun = previousRuns >= MAX_RUNS - 1
-        val id = attempt("store") { steps.store() }
-            ?: return if (lastRun) fail(Outcome.TRANSIENT) else Status.RETRY
+        val id = attempt("store") { steps.store() } ?: return notStored(previousRuns)
 
         val message = attempt("sync") { steps.sync(id) }
         if (message == null && !lastRun) return Status.RETRY
@@ -87,6 +90,18 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
         if (message != null) attempt("deliver") { steps.deliver(message) }
         steps.deleteFile()
         return Status.DONE
+    }
+
+    private fun notStored(previousRuns: Int): Status {
+        // a full disk says nothing about the message: keep it for as long as a download would be retried
+        if (attempt("space check") { steps.isStorageFull() } == true) {
+            if (previousRuns >= MmsDownloadPolicy.MAX_ATTEMPTS - 1) return fail(Outcome.TRANSIENT)
+            attempt("wait") { steps.waitForSpace() }
+            return Status.RETRY
+        }
+        if (previousRuns < MAX_RUNS - 1) return Status.RETRY
+        attempt("count") { steps.badBody() }
+        return fail(Outcome.TRANSIENT)
     }
 
     private fun fail(outcome: Outcome): Status {

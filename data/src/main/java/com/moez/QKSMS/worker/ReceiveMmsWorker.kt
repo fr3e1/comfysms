@@ -45,7 +45,7 @@ import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.mms.MmsAcknowledger
 import dev.octoshrimpy.quik.mms.MmsStoreLock
-import dev.octoshrimpy.quik.mms.ParseFailures
+import dev.octoshrimpy.quik.mms.ReceiveFailures
 import dev.octoshrimpy.quik.mms.PushLookup
 import dev.octoshrimpy.quik.mms.ReceiveMmsFlow
 import dev.octoshrimpy.quik.mms.Retrieved
@@ -69,6 +69,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
         const val INPUT_DATA_EXTRA_URI = "extraUri"
         const val INPUT_DATA_RESULT_CODE = "resultCode"
         const val INPUT_DATA_ATTEMPT = "attempt"
+        private const val SPARE_BYTES = 16L * 1024 * 1024
     }
 
     @Inject lateinit var activeConversationManager: ActiveConversationManager
@@ -143,7 +144,17 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
             return Retrieved(conf.retrieveStatus, hasContent)
         }
 
-        override fun parseFailed() = ParseFailures.record(applicationContext, ContentUris.parseId(indUri))
+        override fun badBody() = ReceiveFailures.recordBadBody(applicationContext, ContentUris.parseId(indUri))
+
+        // the telephony provider only reports that storing failed, so look at the disk it shares with us
+        override fun isStorageFull(): Boolean =
+            applicationContext.filesDir.usableSpace < 2L * data.size + SPARE_BYTES
+
+        override fun waitForSpace() {
+            file.setLastModified(System.currentTimeMillis()) // housekeeping removes old cache files
+            ReceiveFailures.recordStorageFull(applicationContext, ContentUris.parseId(indUri))
+            downloadFailed(MmsDownloadPolicy.Outcome.TRANSIENT)
+        }
 
         override fun store(): Long? = synchronized(MmsStoreLock) {
             // load before persisting, which deletes the notification row

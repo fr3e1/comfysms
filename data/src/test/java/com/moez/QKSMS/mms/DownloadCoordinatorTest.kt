@@ -67,9 +67,11 @@ class DownloadCoordinatorTest {
         }
         override fun now() = time
         var blocked = false
-        var parseFailures: Int? = null
+        var badBodies: Int? = null
         override fun isBlocked(contentId: Long) = blocked
-        override fun takeParseFailures(contentId: Long) = parseFailures.also { parseFailures = null }
+        override fun takeBadBodyCount(contentId: Long) = badBodies.also { badBodies = null }
+        var storageFull = false
+        override fun takeStorageFull(contentId: Long) = storageFull.also { storageFull = false }
     }
 
     private val fake = Fake()
@@ -158,13 +160,13 @@ class DownloadCoordinatorTest {
         assertEquals(MmsDownloadPolicy.STATUS_GONE, status)
     }
 
-    @Test fun unparseableBodyIsRetriedTwiceThenWaitsForATap() {
+    @Test fun unusableBodyIsRetriedTwiceThenWaitsForATap() {
         for (failures in 1..2) {
-            fake.parseFailures = failures
+            fake.badBodies = failures
             coordinator.onDownloadFailed(1, 0, failures, Outcome.TRANSIENT)
             assertEquals(DownloadCoordinator.STAGE_RETRY, fake.work!!.second)
         }
-        fake.parseFailures = 3
+        fake.badBodies = 3
         coordinator.onDownloadFailed(1, 0, 3, Outcome.TRANSIENT)
         assertNull(fake.work)
         assertEquals(MmsDownloadPolicy.STATUS_FAILED, status)
@@ -172,9 +174,21 @@ class DownloadCoordinatorTest {
         assertEquals(listOf(1), fake.downloads)
     }
 
-    @Test fun networkFailuresKeepTheNormalPolicyAfterParseFailures() {
+    @Test fun networkFailuresKeepTheNormalPolicyAfterBadBodies() {
         coordinator.onDownloadFailed(1, 0, 7, Outcome.TRANSIENT)
         assertEquals(DownloadCoordinator.STAGE_RETRY, fake.work!!.second)
+    }
+
+    @Test fun fullStorageStopsTheWatchdogWithoutANewDownload() {
+        coordinator.onNotification(1, 0)
+        fake.storageFull = true
+        coordinator.onDownloadFailed(1, 0, 1, Outcome.TRANSIENT)
+        assertEquals(MmsDownloadPolicy.STATUS_FAILED, status)
+        assertNull(fake.work)
+        fake.storageFull = true
+        coordinator.onDownloadFailed(1, 0, 1, Outcome.TRANSIENT)
+        assertEquals(listOf(7L), fake.notified)
+        assertEquals(listOf(1), fake.downloads)
     }
 
     @Test fun blockedSenderIsNotFetchedAgain() {

@@ -41,8 +41,10 @@ interface DownloadEffects {
     fun surface(contentId: Long): Long?
     fun notify(threadId: Long)
     fun isBlocked(contentId: Long): Boolean
-    /** How often this message couldn't be parsed, if that is why it failed just now; asking again gives null. */
-    fun takeParseFailures(contentId: Long): Int?
+    /** How often the body couldn't be parsed or stored, if that just happened; asking again gives null. */
+    fun takeBadBodyCount(contentId: Long): Int?
+    /** True once if the message just couldn't be stored for lack of space. */
+    fun takeStorageFull(contentId: Long): Boolean
     fun removePlaceholder(contentId: Long)
     fun now(): Long
 }
@@ -54,7 +56,7 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
         const val STAGE_SURFACE = 0
         const val STAGE_TIMEOUT = 1
         const val STAGE_RETRY = 2
-        const val MAX_PARSE_RETRIES = 2
+        const val MAX_BAD_BODY_RETRIES = 2
         const val SURFACE_DELAY_MS = 30_000L
         const val TIMEOUT_DELAY_MS = 600_000L
     }
@@ -85,10 +87,14 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
 
     fun onDownloadFailed(contentId: Long, subId: Int, attempt: Int, outcome: Outcome) {
         val row = rowOrForget(contentId) ?: return
+        if (effects.takeStorageFull(contentId)) {
+            waitForSpace(contentId, attempt, row)
+            return
+        }
         var decision = MmsDownloadPolicy.decide(attempt, effects.now(), row.expirySeconds * 1000, outcome)
-        val parseFailures = effects.takeParseFailures(contentId) ?: 0
+        val badBodies = effects.takeBadBodyCount(contentId) ?: 0
         // neither a broken message nor a blocked sender is fetched over and over; a tap still retries
-        if (decision is Decision.Retry && (parseFailures > MAX_PARSE_RETRIES || isBlocked(contentId)))
+        if (decision is Decision.Retry && (badBodies > MAX_BAD_BODY_RETRIES || isBlocked(contentId)))
             decision = Decision.GiveUp(gone = false)
         when (decision) {
             is Decision.Retry -> {
@@ -104,6 +110,17 @@ class DownloadCoordinator(private val effects: DownloadEffects) {
         bestEffort("surface") {
             val threadId = effects.surface(contentId)
             if (threadId != null && (attempt == 1 || decision is Decision.GiveUp)) effects.notify(threadId)
+        }
+    }
+
+    /** The downloaded file is kept and stored later: no watchdog or retry may fetch it again meanwhile. */
+    private fun waitForSpace(contentId: Long, attempt: Int, row: IndRow) {
+        if (stateOf(row) != State.DOWNLOADING) return
+        effects.setStatus(contentId, MmsDownloadPolicy.STATUS_FAILED)
+        effects.cancelWork(contentId)
+        bestEffort("surface") {
+            val threadId = effects.surface(contentId)
+            if (threadId != null && attempt == 1) effects.notify(threadId)
         }
     }
 
