@@ -3,15 +3,12 @@ package com.android.mms.transaction;
 
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
-import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
 import android.telephony.SmsManager;
 import android.text.TextUtils;
 
@@ -24,7 +21,7 @@ import com.klinker.android.send_message.SmsManagerFactory;
 
 import java.io.File;
 import java.util.Random;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -33,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class DownloadManager {
     private static DownloadManager ourInstance = new DownloadManager();
-    private static final ConcurrentHashMap<String, MmsDownloadReceiver> mMap = new ConcurrentHashMap<>();
+    private static final Set<String> mDownloads = ConcurrentHashMap.newKeySet();
 
     public static DownloadManager getInstance() {
         return ourInstance;
@@ -45,16 +42,11 @@ public class DownloadManager {
 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public void downloadMultimediaMessage(final Context context, final String location, Uri uri, boolean byPush, int subscriptionId) {
-        if (location == null || mMap.get(location) != null) {
+        if (location == null || mDownloads.contains(location)) {
             return;
         }
 
-        MmsDownloadReceiver receiver = new MmsDownloadReceiver();
-        mMap.put(location, receiver);
-
-        // Use unique action in order to avoid cancellation of notifying download result.
-        androidx.core.content.ContextCompat.registerReceiver(context.getApplicationContext(), receiver,
-                new IntentFilter(receiver.mAction), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+        mDownloads.add(location);
 
         Timber.v("receiving with system method");
         final String fileName = "download." + Math.abs(new Random().nextLong()) + ".dat";
@@ -64,7 +56,12 @@ public class DownloadManager {
                 .path(fileName)
                 .scheme(ContentResolver.SCHEME_CONTENT)
                 .build();
-        Intent download = new Intent(receiver.mAction);
+        // Explicit, to the manifest receiver: the phone process fires this PendingIntent, so an
+        // implicit broadcast never reaches a non-exported receiver. A manifest receiver also
+        // gets the result if our process died during the download.
+        Intent download = new Intent(MmsReceivedReceiver.MMS_RECEIVED);
+        BroadcastUtils.addClassName(context, download, MmsReceivedReceiver.MMS_RECEIVED);
+        download.setData(contentUri); // keeps concurrent downloads' PendingIntents distinct
         download.putExtra(MmsReceivedReceiver.EXTRA_FILE_PATH, mDownloadFile.getPath());
         download.putExtra(MmsReceivedReceiver.EXTRA_LOCATION_URL, location);
         download.putExtra(MmsReceivedReceiver.EXTRA_TRIGGER_PUSH, byPush);
@@ -94,31 +91,9 @@ public class DownloadManager {
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
     }
 
-    private static class MmsDownloadReceiver extends BroadcastReceiver {
-        private static final String ACTION_PREFIX = "com.android.mms.transaction.DownloadManager$MmsDownloadReceiver.";
-        private final String mAction;
-
-        MmsDownloadReceiver() {
-            mAction = ACTION_PREFIX + UUID.randomUUID().toString();
-        }
-
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            context.unregisterReceiver(this);
-
-            PowerManager pm = (PowerManager)context.getSystemService(Context.POWER_SERVICE);
-            PowerManager.WakeLock wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "smsmms:download-mms-lock");
-            wakeLock.acquire(60 * 1000);
-
-            Intent newIntent = (Intent) intent.clone();
-            newIntent.setAction(MmsReceivedReceiver.MMS_RECEIVED);
-            BroadcastUtils.sendExplicitBroadcast(context, newIntent, MmsReceivedReceiver.MMS_RECEIVED);
-        }
-    }
-
     public static void finishDownload(String location) {
         if (location != null) {
-            mMap.remove(location);
+            mDownloads.remove(location);
         }
     }
 }
