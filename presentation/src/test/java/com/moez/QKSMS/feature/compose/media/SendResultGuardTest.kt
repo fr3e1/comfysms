@@ -37,4 +37,10 @@ class SendResultGuardTest {
         }
     }
 
+    @Test fun schedulingAndSavingWaitForTheResultToo() {
+        val source = File("$feature/compose/ComposeViewModel.kt").readText()
+        assertTrue("addScheduledMessage.executeWithResult(" in source)
+        assertTrue("saveImage.executeWithResult(" in source)
+    }
+
 }

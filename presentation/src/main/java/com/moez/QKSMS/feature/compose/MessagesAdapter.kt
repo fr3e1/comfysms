@@ -599,15 +599,12 @@ class MessagesAdapter @Inject constructor(
         val text = MediaText.download(state) ?: return
 
         parts.visibility = View.GONE
-        body.setTextIsSelectable(false)
-        body.movementMethod = null
         body.setText(text)
         body.visibility = View.VISIBLE
         body.setOnClickListener {
             if (state == MmsDownloadPolicy.State.FAILED && selectedCount == 0) downloadRetryClicks.onNext(message.id)
             else item.performClick()
         }
-        body.setOnLongClickListener { item.performLongClick() }
     }
 
     /**

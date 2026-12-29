@@ -1428,7 +1428,7 @@ class ComposeViewModel @Inject constructor(
 
         val events = originals.takeIf { it.isNotEmpty() }?.let {
             mediaPreparer
-                .prepare(MediaPrepareRequest(subId, if (sendAsGroup) addresses.size else 1, body, originals))
+                .prepare(MediaPrepareRequest(subId, addresses.size, body, originals))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
         }
