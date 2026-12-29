@@ -531,7 +531,10 @@ open class MessageRepositoryImpl @Inject constructor(
 
         Timber.v("created message id ${message.id} from uri $messageUri")
 
-        // from here on the message exists, so failures are shown on it instead of being thrown
+        // from here on the message exists, so failures are shown on it instead of being thrown.
+        // Watched at once: if the process dies before the hand-over it ends as failed, not "sending" for ever
+        watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
+
         if (delayMs > 0) {  // if delaying
             val sendTime = (now() + delayMs)
 
@@ -591,6 +594,8 @@ open class MessageRepositoryImpl @Inject constructor(
             Timber.v("sync reaction message failed")
             return listOf()
         }
+
+        watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
 
         val sendTime = now() + delayMs
         Realm.getDefaultInstance().use { realm ->
@@ -692,13 +697,21 @@ open class MessageRepositoryImpl @Inject constructor(
             return listOf(message)
         }
 
-        copies.forEach(::handOver)
-
-        // mark original message as sent
-        tryOrNull(true) {
-            MmsSendWatchdogWorker.cancel(context, message.id)
-            markSent(message.id)
-        }
+        // the original is closed before the first hand-over: from then on each copy carries its own state, so a
+        // death in between can't leave a failed original whose retry would reach some recipients twice
+        MmsSendWatchdogWorker.watchAllThenHandOver(
+            copies,
+            watch = { watch(it.id, MmsSendWatchdogWorker.TIMEOUT_MS) },
+            closeOriginal = {
+                tryOrNull(true) {
+                    watch(message.id, MmsSendWatchdogWorker.TIMEOUT_MS)
+                    markSending(message.id) // a retried original is in the failed box, which a success doesn't override
+                    markSent(message.id)
+                    MmsSendWatchdogWorker.cancel(context, message.id)
+                }
+            },
+            handOver = ::handOver
+        )
 
         return copies + message
     }
@@ -724,13 +737,15 @@ open class MessageRepositoryImpl @Inject constructor(
         return null
     }
 
+    private fun watch(messageId: Long, delayMs: Long) {
+        tryOrNull(true) { MmsSendWatchdogWorker.schedule(context, messageId, delayMs) }
+    }
+
     private fun handOver(message: Message) {
         val messageId = message.id
         try {
+            MmsSendWatchdogWorker.schedule(context, messageId, MmsSendWatchdogWorker.TIMEOUT_MS)
             markSending(messageId)
-
-            if (message.isSms()) MmsSendWatchdogWorker.cancel(context, messageId)
-            else MmsSendWatchdogWorker.schedule(context, messageId, MmsSendWatchdogWorker.TIMEOUT_MS)
 
             // individual message to send, send it
             val sentIntent = Intent(context, MessageSentReceiver::class.java)
@@ -745,6 +760,8 @@ open class MessageRepositoryImpl @Inject constructor(
             // use values from os provider to resend the message, except subId
             val code = QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent)
             if (code != 0) reportFailure(messageId, code)
+            // an SMS is only watched up to here; the radio's own result decides afterwards
+            else if (message.isSms()) tryOrNull(true) { MmsSendWatchdogWorker.cancel(context, messageId) }
         } catch (e: Exception) {
             Timber.e(e, "message id $messageId not sent")
             reportFailure(messageId, MmsSendError.CODE_BUILD_FAILED)
@@ -900,37 +917,29 @@ open class MessageRepositoryImpl @Inject constructor(
 
             realm.where(Message::class.java).equalTo("id", messageId).findFirst()
                 ?.let { message ->
-                    if (message.isSms()) {
-                        // update the message in realm
-                        realm.executeTransaction {
-                            message.boxId = Sms.MESSAGE_TYPE_SENT
-                            message.errorCode = 0 // a late success wins over an earlier failure
-                        }
+                    var sent = false
+                    // checked and written in one transaction, so a failure can't slip in between
+                    realm.executeTransaction {
+                        val inFailedBox = message.boxId ==
+                                if (message.isSms()) Sms.MESSAGE_TYPE_FAILED else Mms.MESSAGE_BOX_FAILED
+                        if (!MessageSentReceiver.mayMarkSent(inFailedBox, message.errorCode))
+                            return@executeTransaction
+
+                        message.boxId = if (message.isSms()) Sms.MESSAGE_TYPE_SENT else Mms.MESSAGE_BOX_SENT
+                        message.errorCode = 0
 
                         // Update the message in the native ContentProvider
                         context.contentResolver.update(
                             message.getUri(),
-                            contentValuesOf(Sms.TYPE to Sms.MESSAGE_TYPE_SENT),
+                            if (message.isSms()) contentValuesOf(Sms.TYPE to Sms.MESSAGE_TYPE_SENT)
+                            else contentValuesOf(Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_SENT),
                             null,
                             null
                         )
-                    } else {
-                        // update the message in realm
-                        realm.executeTransaction {
-                            message.boxId = Mms.MESSAGE_BOX_SENT
-                            message.errorCode = 0
-                        }
-
-                        // Update the message in the native ContentProvider
-                        context.contentResolver.update(
-                            message.getUri(),
-                            contentValuesOf(Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_SENT),
-                            null,
-                            null
-                        )
+                        sent = true
                     }
 
-                    if (message.isMe()) settleSentReaction(realm, message)
+                    if (sent && message.isMe()) settleSentReaction(realm, message)
                 }
         }
     }
@@ -983,13 +992,16 @@ open class MessageRepositoryImpl @Inject constructor(
 
             realm.where(Message::class.java).equalTo("id", messageId).findFirst()
                 ?.let { message ->
-                    if (message.isSms()) {
-                        if (message.boxId != Sms.MESSAGE_TYPE_FAILED) {
-                            // Update the message in realm
-                            realm.executeTransaction {
-                                message.boxId = Sms.MESSAGE_TYPE_FAILED
-                                message.errorCode = resultCode
-                            }
+                    var failed = false
+                    // checked and written in one transaction: a success that just arrived is not overwritten
+                    realm.executeTransaction {
+                        if (!MessageSentReceiver.mayMarkFailed(message.isSms(), message.boxId, resultCode))
+                            return@executeTransaction
+                        failed = true
+
+                        if (message.isSms()) {
+                            message.boxId = Sms.MESSAGE_TYPE_FAILED
+                            message.errorCode = resultCode
 
                             // Update the message in the native ContentProvider
                             context.contentResolver.update(
@@ -1001,15 +1013,9 @@ open class MessageRepositoryImpl @Inject constructor(
                                 null,
                                 null
                             )
-                            true
-                        } else false
-                    } else {  // mms
-                        if (message.boxId != Mms.MESSAGE_BOX_FAILED) {
-                            // Update the message in realm
-                            realm.executeTransaction {
-                                message.boxId = Mms.MESSAGE_BOX_FAILED
-                                message.errorCode = resultCode
-                            }
+                        } else {  // mms
+                            message.boxId = Mms.MESSAGE_BOX_FAILED
+                            message.errorCode = resultCode
 
                             // Update the message in the native ContentProvider
                             context.contentResolver.update(
@@ -1032,9 +1038,9 @@ open class MessageRepositoryImpl @Inject constructor(
                                 "${Telephony.MmsSms.PendingMessages.MSG_ID} = ?",
                                 arrayOf(message.id.toString())
                             )
-                            true
-                        } else false
+                        }
                     }
+                    failed
             } ?: false
         }
 

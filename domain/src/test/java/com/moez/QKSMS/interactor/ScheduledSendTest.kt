@@ -26,20 +26,30 @@ class ScheduledSendTest {
 
     @Test fun oneFailureDoesNotStopTheOtherRecipients() {
         val sent = mutableListOf<String>()
-        val failed = SendScheduledMessage.sendEach(listOf(listOf("a"), listOf("b"), listOf("c"))) { target ->
+        val failed = SendScheduledMessage.sendEach(listOf(listOf("a"), listOf("b"), listOf("c")), { target ->
             if (target == listOf("b")) throw IllegalStateException()
             sent += target
             Flowable.just(Unit)
-        }.blockingGet()
+        }).blockingGet()
 
         assertEquals(listOf("a", "c"), sent)
         assertEquals(listOf("b"), failed)
     }
 
+    @Test fun eachStoredRecipientIsRecordedBeforeTheNextSend() {
+        val events = mutableListOf<String>()
+        SendScheduledMessage.sendEach(listOf(listOf("a"), listOf("b")), { target ->
+            events += "send $target"
+            Flowable.just(Unit)
+        }, { events += "stored $it" }).blockingGet()
+
+        assertEquals(listOf("send [a]", "stored [a]", "send [b]", "stored [b]"), events)
+    }
+
     @Test fun aFailedGroupSendKeepsEveryRecipient() {
-        val failed = SendScheduledMessage.sendEach(listOf(listOf("a", "b"))) {
+        val failed = SendScheduledMessage.sendEach(listOf(listOf("a", "b")), {
             Flowable.error<Unit>(IllegalStateException())
-        }.blockingGet()
+        }).blockingGet()
 
         assertEquals(listOf("a", "b"), failed)
     }

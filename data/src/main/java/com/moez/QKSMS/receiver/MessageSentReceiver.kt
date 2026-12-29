@@ -23,6 +23,8 @@ import dev.octoshrimpy.quik.media.MmsSendError
 import com.google.android.mms.pdu_alt.SendConf
 import com.google.android.mms.pdu_alt.PduParser
 import com.google.android.mms.pdu_alt.PduHeaders
+import android.provider.Telephony.Mms
+import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -54,6 +56,21 @@ class MessageSentReceiver : BroadcastReceiver() {
             responseStatus == null || MmsSendError.isAccepted(responseStatus) -> null
             responseStatus == PduHeaders.RESPONSE_STATUS_ERROR_TRANSIENT_PARTIAL_SUCCESS -> null
             else -> MmsSendError.CODE_REJECTED
+        }
+
+        /**
+         * Whether a success may be recorded. A failed message stays failed, except after a timeout: one failed part of
+         * a multipart SMS must not be undone by a later part that went through.
+         */
+        fun mayMarkSent(inFailedBox: Boolean, errorCode: Int): Boolean =
+            !inFailedBox || errorCode == MmsSendError.CODE_TIMEOUT
+
+        /** Whether a failure may be recorded. A timeout only applies to a message that is still waiting to be sent. */
+        fun mayMarkFailed(isSms: Boolean, boxId: Int, code: Int): Boolean {
+            val failedBox = if (isSms) Sms.MESSAGE_TYPE_FAILED else Mms.MESSAGE_BOX_FAILED
+            if (code != MmsSendError.CODE_TIMEOUT) return boxId != failedBox
+            return if (isSms) boxId == Sms.MESSAGE_TYPE_OUTBOX || boxId == Sms.MESSAGE_TYPE_QUEUED
+            else boxId == Mms.MESSAGE_BOX_OUTBOX
         }
     }
 

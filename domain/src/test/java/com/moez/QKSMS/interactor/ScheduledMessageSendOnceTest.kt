@@ -57,7 +57,10 @@ class ScheduledMessageSendOnceTest {
         // SendScheduledMessage must go through claimScheduledMessage (first stage of its chain); getScheduledMessage
         // would let alarm, boot and app-start senders each send the same row
         val source = java.io.File("src/main/java/com/moez/QKSMS/interactor/SendScheduledMessage.kt").readText()
-        assertTrue(source.contains("claimScheduledMessage"))
+        assertTrue(source.contains("state.begin("))
+        val state = java.io.File("src/main/java/com/moez/QKSMS/util/ScheduledFiles.kt").readText()
+        assertTrue(state.substringAfter("fun begin(").substringBefore("fun progress(")
+            .contains("repo.claimScheduledMessage("))
         assertFalse(source.contains("::getScheduledMessage"))
         assertFalse(source.contains(".getScheduledMessage("))
     }

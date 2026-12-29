@@ -54,6 +54,18 @@ class MmsSendWatchdogWorker(appContext: Context, workerParams: WorkerParameters)
             )
         }
 
+        /**
+         * Sends the per-recipient copies of a message: all are watched and the original is closed before the first
+         * one is handed over, so none stays "sending" if the process dies part way.
+         */
+        fun <M> watchAllThenHandOver(
+            copies: List<M>, watch: (M) -> Unit, closeOriginal: () -> Unit, handOver: (M) -> Unit
+        ) {
+            copies.forEach(watch)
+            closeOriginal()
+            copies.forEach(handOver)
+        }
+
         fun cancel(context: Context, messageId: Long) {
             WorkManager.getInstance(context).cancelUniqueWork(workName(messageId))
         }
