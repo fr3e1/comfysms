@@ -21,15 +21,27 @@ package dev.octoshrimpy.quik.util
 import android.content.Context
 import android.net.Uri
 import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.request.RequestOptions
+import com.bumptech.glide.load.resource.gif.GifDrawable
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 object ImageUtils {
 
-    fun getScaledGif(context: Context, uri: Uri, maxWidth: Int, maxHeight: Int, quality: Int = 90): ByteArray {
-        val gif = GlideApp
-                .with(context)
+    private const val POLL_MS = 250L
+
+    /** Throws when the animation can't be written whole, also because [shouldStop] turned true. */
+    fun getScaledGif(
+        context: Context,
+        uri: Uri,
+        maxWidth: Int,
+        maxHeight: Int,
+        shouldStop: () -> Boolean,
+        quality: Int = 90
+    ): ByteArray {
+        val glide = GlideApp.with(context)
+        val target = glide
                 .asGif()
                 .load(uri)
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -37,29 +49,24 @@ object ImageUtils {
                 .centerInside()
                 .encodeQuality(quality)
                 .submit(maxWidth, maxHeight)
-                .get()
-
-        val outputStream = ByteArrayOutputStream()
-        val encoder = GifEncoder(context, GlideApp.get(context).bitmapPool)
-        // a half-written animation must not be sent as if it were whole
-        if (!encoder.encodeTransformedToStream(gif, outputStream)) throw IOException("gif encode")
-        return outputStream.toByteArray()
-    }
-
-    fun getScaledImage(context: Context, uri: Uri, maxWidth: Int, maxHeight: Int, quality: Int = 90): ByteArray {
-        return GlideApp
-            .with(context)
-            .`as`(ByteArray::class.java)
-            .load(uri)
-            .apply(
-                RequestOptions()
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
-                .skipMemoryCache(true)
-            )
-            .centerInside()
-            .encodeQuality(quality)
-            .submit(maxWidth, maxHeight)
-            .get()
+        try {
+            var gif: GifDrawable? = null
+            while (gif == null) {
+                if (shouldStop()) throw IOException("gif stopped")
+                gif = try {
+                    target.get(POLL_MS, TimeUnit.MILLISECONDS)
+                } catch (e: TimeoutException) {
+                    null
+                }
+            }
+            val outputStream = ByteArrayOutputStream()
+            val encoder = GifEncoder(context, GlideApp.get(context).bitmapPool)
+            // a half-written animation must not be sent as if it were whole
+            if (!encoder.encodeTransformedToStream(gif, outputStream, shouldStop)) throw IOException("gif encode")
+            return outputStream.toByteArray()
+        } finally {
+            glide.clear(target)
+        }
     }
 
 }

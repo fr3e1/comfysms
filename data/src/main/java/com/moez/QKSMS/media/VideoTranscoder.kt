@@ -91,11 +91,28 @@ internal class VideoTranscoder(private val context: Context) {
                 duration,
                 frameRate(video),
                 mime(video),
-                formats.map(::mime).filter { it.startsWith("audio/") }
+                formats.map(::mime).filter { it.startsWith("audio/") },
+                !retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION).isNullOrBlank()
             )
         } finally {
             extractor.release()
             retriever.release()
+        }
+    }
+
+    /** False also when the file can't be parsed: [probe] then decides. */
+    fun isAudioOnly(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            val mimes = (0 until extractor.trackCount)
+                .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty() }
+            mimes.any { it.startsWith("audio/") } && mimes.none { it.startsWith("video/") }
+        } catch (e: Exception) {
+            Timber.w("track listing failed: %s", e.javaClass.simpleName)
+            false
+        } finally {
+            extractor.release()
         }
     }
 
@@ -109,6 +126,13 @@ internal class VideoTranscoder(private val context: Context) {
         }
     }
 
+    /** Like [transcode], but the encoded streams are only repackaged. */
+    fun remux(uri: Uri, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit) =
+        export(output, isCancelled, onPercent) { thread, listener ->
+            val transformer = builder(thread, listener).build()
+            transformer to { transformer.start(MediaItem.fromUri(uri), output.absolutePath) }
+        }
+
     /** Blocks until [output] is written. Throws [MediaException] or [CancellationException]. */
     fun transcode(
         uri: Uri,
@@ -117,6 +141,17 @@ internal class VideoTranscoder(private val context: Context) {
         output: File,
         isCancelled: () -> Boolean,
         onPercent: (Int) -> Unit
+    ) = export(output, isCancelled, onPercent) { thread, listener ->
+        val transformer = build(thread, plan, listener)
+        transformer to { transformer.start(composition(uri, info, plan), output.absolutePath) }
+    }
+
+    /** Runs one Media3 export on its own thread; [create] returns the transformer and how to start it. */
+    private fun export(
+        output: File,
+        isCancelled: () -> Boolean,
+        onPercent: (Int) -> Unit,
+        create: (HandlerThread, Transformer.Listener) -> Pair<Transformer, () -> Unit>
     ) {
         val thread = HandlerThread("mms-transcode").apply { start() }
         val handler = Handler(thread.looper)
@@ -153,9 +188,9 @@ internal class VideoTranscoder(private val context: Context) {
                         done.countDown()
                     }
                 }
-                val built = build(thread, plan, listener)
+                val (built, start) = create(thread, listener)
                 transformer.set(built)
-                built.start(composition(uri, info, plan), output.absolutePath)
+                start()
             }
 
             val stall = StallDetector(STALL_MS, nowMs())
@@ -224,16 +259,18 @@ internal class VideoTranscoder(private val context: Context) {
                 AudioEncoderSettings.Builder().setBitrate(plan.audioBitrate).build()
             )
         }
-        return Transformer.Builder(context)
-            .setLooper(thread.looper)
+        return builder(thread, listener)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoders.build())
-            // no location or other metadata of the source leaves the phone
-            .setMuxerFactory(InAppMp4Muxer.Factory { entries -> entries.clear() })
-            .addListener(listener)
             .build()
     }
+
+    private fun builder(thread: HandlerThread, listener: Transformer.Listener) = Transformer.Builder(context)
+        .setLooper(thread.looper)
+        // no location or other metadata of the source leaves the phone
+        .setMuxerFactory(InAppMp4Muxer.Factory { entries -> entries.clear() })
+        .addListener(listener)
 
     private fun composition(uri: Uri, info: VideoInfo, plan: VideoPlanner.Plan): Composition {
         val effects = mutableListOf<Effect>()

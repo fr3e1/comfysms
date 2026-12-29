@@ -25,6 +25,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
@@ -43,9 +44,9 @@ internal object MediaFiles {
             file.canonicalFile.parentFile != filesDir.canonicalFile
     }
 
-    /** The first [MediaTypes.SNIFF_BYTES] bytes, fewer if the source is shorter. */
-    fun readHeader(input: InputStream): ByteArray {
-        val header = ByteArray(MediaTypes.SNIFF_BYTES)
+    /** The first [length] bytes, fewer if the source is shorter. */
+    fun readHeader(input: InputStream, length: Int = MediaTypes.SNIFF_BYTES): ByteArray {
+        val header = ByteArray(length)
         var filled = 0
         while (filled < header.size) {
             val read = input.read(header, filled, header.size - filled)
@@ -55,23 +56,25 @@ internal object MediaFiles {
         return header.copyOf(filled)
     }
 
-    fun countBytes(input: InputStream, isCancelled: () -> Boolean): Long = transfer(input, isCancelled) { _, _ -> }
+    /** Counting and copying stop once past `maxBytes`, so an endless source can't run on or fill the disk. */
+    fun countBytes(input: InputStream, isCancelled: () -> Boolean, maxBytes: Long): Long =
+        transfer(input, null, isCancelled, maxBytes)
 
-    fun copy(input: InputStream, target: File, isCancelled: () -> Boolean): Long =
-        FileOutputStream(target).use { output ->
-            transfer(input, isCancelled) { buffer, count -> output.write(buffer, 0, count) }
-        }
+    fun copy(input: InputStream, target: File, isCancelled: () -> Boolean, maxBytes: Long): Long =
+        FileOutputStream(target).use { transfer(input, it, isCancelled, maxBytes) }
 
-    private fun transfer(input: InputStream, isCancelled: () -> Boolean, sink: (ByteArray, Int) -> Unit): Long {
+    /** Returns the bytes read; more than [maxBytes] means the rest was left unread. */
+    fun transfer(input: InputStream, output: OutputStream?, isCancelled: () -> Boolean, maxBytes: Long): Long {
         val buffer = ByteArray(BUFFER_BYTES)
         var total = 0L
-        while (true) {
+        while (total <= maxBytes) {
             if (isCancelled()) throw CancellationException()
             val read = input.read(buffer)
-            if (read < 0) return total
-            sink(buffer, read)
+            if (read < 0) break
+            output?.write(buffer, 0, read)
             total += read
         }
+        return total
     }
 
     /** `ENOSPC` anywhere in the cause chain. */

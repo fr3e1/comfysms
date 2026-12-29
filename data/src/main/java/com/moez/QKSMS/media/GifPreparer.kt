@@ -24,5 +24,6 @@ import dev.octoshrimpy.quik.util.ImageUtils
 
 /** Scales an animated GIF down, keeping the animation. */
 internal class GifPreparer(private val context: Context) {
-    fun scale(uri: Uri, maxEdge: Int): ByteArray = ImageUtils.getScaledGif(context, uri, maxEdge, maxEdge)
+    fun scale(uri: Uri, maxEdge: Int, shouldStop: () -> Boolean): ByteArray =
+        ImageUtils.getScaledGif(context, uri, maxEdge, maxEdge, shouldStop)
 }
