@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.util
 
 import dev.octoshrimpy.quik.media.MediaException
 import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MmsLimits
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -75,6 +76,22 @@ class ScheduledFilesTest {
                 override fun read(): Int = throw IOException("gone")
             }
         }))
+    }
+
+    @Test fun anOverLimitSourceIsTooLargeAndNeverWrittenPastTheLimit() {
+        val endless = object : InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray): Int = b.size
+        }
+        val cap = MmsLimits.HARD_CAP_BYTES.toLong()
+        assertEquals(MediaProblem.TooLarge(5 * 1024), problemOf({ endless }))
+        assertTrue(target().length() <= cap)
+
+        FileUtils.copyChecked({ ByteArrayInputStream(ByteArray(4)) }, target(), 4)
+        assertEquals(4L, target().length())
+        assertThrows(MediaException::class.java) {
+            FileUtils.copyChecked({ ByteArrayInputStream(ByteArray(5)) }, target(), 4)
+        }
     }
 
     @Test fun failedWriteIsNoSpace() {
