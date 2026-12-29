@@ -86,6 +86,8 @@ class GalleryActivity : QkActivity(), GalleryView {
     }
 
     fun onPageSelected(position: Int) {
+        pagerAdapter.pauseAll() // only the current page may play, and it starts paused
+
         binding.toolbarSubtitle.text = pagerAdapter.getItem(position)?.messages?.firstOrNull()?.date
                 ?.let(dateFormatter::getDetailedTimestamp)
         binding.toolbarSubtitle.isVisible = binding.toolbarTitle.text.isNotBlank()
@@ -105,6 +107,8 @@ class GalleryActivity : QkActivity(), GalleryView {
     override fun screenTouched(): Observable<*> = pagerAdapter.clicks
 
     override fun pageChanged(): Observable<MmsPart> = pageChangedSubject
+
+    override fun openWith(): Observable<MmsPart> = pagerAdapter.openWith
 
     override fun requestStoragePermission() {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 0)
@@ -126,6 +130,11 @@ class GalleryActivity : QkActivity(), GalleryView {
             else -> optionsItemSubject.onNext(item.itemId)
         }
         return true
+    }
+
+    override fun onStop() {
+        pagerAdapter.pauseAll()
+        super.onStop()
     }
 
     override fun onDestroy() {
