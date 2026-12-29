@@ -46,11 +46,11 @@ hardening. A fork of [QUIK](https://github.com/octoshrimpy/quik), itself a conti
 
 - **React:** hold a message to select it. The first message you hold opens the reaction bar. Tap an emoji to react,
   the same emoji to remove it, or another emoji to change it. Sends wait 3, 5 or 10 seconds, and **Undo** cancels them
-  until then.
-- **Holding:** a hold selects the whole message, not part of its text. On a photo or video in a message that is already
+  until then. If exact alarms are not allowed for the app, reactions send at once and there is no Undo.
+- **Holding:** a hold selects the whole message, not part of its text. On a photo, video, audio or file in a message that is already
   selected, a second hold opens the attachment menu.
-- **Not offered:** messages with no text (photo or video only), failed or still-sending messages, MMS that is not yet
-  downloaded, and your own messages set for a future time.
+- **Not offered:** messages with no text (photo or video only), reaction messages, failed or still-sending messages, MMS that
+  is not yet downloaded, and your own messages set for a future time.
 - **Format:** a reaction is sent as an SMS text in Google Messages' own format (`👍 to “hello”`), 1–2 SMS per reaction.
   The quoted text is cut to 100 characters. Google Messages shows these as reactions. Other apps and iPhones see the text.
 - **Other person's app:** it must support SMS reactions. Google lists them for the USA, France, Canada and Australia,
@@ -63,7 +63,7 @@ hardening. A fork of [QUIK](https://github.com/octoshrimpy/quik), itself a conti
 
 - **Size limit:** **Settings > General > Auto-compress MMS image attachments**. **Automatic** (the default) uses the SIM's
   carrier limit, or 300 KB when the carrier reports none. The other choices are 100, 200, 300, 600, 1000 and 2000 KB.
-  **No compression** allows up to 5 MB. About 5% of the limit is kept back, plus a little for the text and each recipient.
+  **No compression** allows up to 5 MB. About 5% of the limit is kept back, plus about 2 KB, 40 bytes per recipient, 256 bytes per part and the text.
 - **Photos:** always sent as JPEG, longest side at most 2048 px, quality 90. If still too big, they are shrunk step by
   step, down to a 320 px side and JPEG quality 40.
 - **GIFs and animated WebP:** sent as they are if they fit. Otherwise a GIF is scaled to 480, 320, 240 or 160 px. If none
@@ -90,7 +90,8 @@ hardening. A fork of [QUIK](https://github.com/octoshrimpy/quik), itself a conti
   deleted. They are fitted when the message is sent. If some recipients fail, the notification **Scheduled message
   not sent** appears, the message keeps only those recipients, and it is not sent again by itself. Open **Scheduled**,
   select the message and tap **Send now**. The same applies if the app stopped during a scheduled send.
-- **Testing:** media and reactions have not been tested on a real carrier.
+- **Testing:** media and reactions have not been tested on a real phone or carrier. The tests ran on an emulator
+  against a fake MMS server. HDR video was not tested, because the emulator cannot decode it.
 
 ## Build
 
