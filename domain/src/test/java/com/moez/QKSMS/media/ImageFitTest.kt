@@ -75,4 +75,17 @@ class ImageFitTest {
         assertNull(ImageFit.next(ImageFit.Step(320, 40), 100000, 50000))
         assertNull(ImageFit.next(ImageFit.Step(320, 30), 100000, 50000))
     }
+
+    @Test fun preferredEdgeIsKeptWhileQualityCanDrop() {
+        assertEquals(ImageFit.Step(1024, 75), ImageFit.next(ImageFit.Step(2048, 90), 900_000, 90_000))
+        assertEquals(ImageFit.Step(1024, 60), ImageFit.next(ImageFit.Step(1024, 75), 400_000, 100_000))
+        assertEquals(ImageFit.Step(1024, 50), ImageFit.next(ImageFit.Step(1024, 60), 400_000, 100_000))
+        assertEquals(ImageFit.Step(486, 50), ImageFit.next(ImageFit.Step(1024, 50), 400_000, 100_000))
+    }
+
+    @Test fun stepsBackUpBetweenAFitAndAMiss() {
+        assertEquals(ImageFit.Step(1536, 75), ImageFit.between(ImageFit.Step(1024, 75), ImageFit.Step(2048, 90)))
+        assertEquals(ImageFit.Step(1024, 62), ImageFit.between(ImageFit.Step(1024, 50), ImageFit.Step(1024, 75)))
+        assertNull(ImageFit.between(ImageFit.Step(1000, 70), ImageFit.Step(1050, 75)))
+    }
 }

@@ -73,7 +73,7 @@ class MediaBoundaryTest {
         val first = ImageFit.first(4000, 3000)
         assertEquals(ImageFit.Step(2048, 90), first)
         assertEquals(ImageFit.first(4000, 3000), ImageFit.first(3000, 4000))
-        assertEquals(ImageFit.Step(636, 75), ImageFit.next(first, 900_000, 96328))
+        assertEquals(ImageFit.Step(1024, 75), ImageFit.next(first, 900_000, 96328))
     }
 
     @Test
@@ -82,8 +82,9 @@ class MediaBoundaryTest {
             .take(20).toList()
         assertEquals(
             listOf(
-                ImageFit.Step(2048, 90), ImageFit.Step(320, 75), ImageFit.Step(320, 60),
-                ImageFit.Step(320, 45), ImageFit.Step(320, 40)
+                ImageFit.Step(2048, 90), ImageFit.Step(1024, 75), ImageFit.Step(1024, 60), ImageFit.Step(1024, 50),
+                ImageFit.Step(320, 50),
+                ImageFit.Step(320, 40)
             ),
             steps
         )

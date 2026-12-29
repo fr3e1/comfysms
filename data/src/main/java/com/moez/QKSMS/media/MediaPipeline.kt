@@ -318,19 +318,34 @@ internal class MediaPipeline(
         return write(bytes, "image/jpeg", item, directory, usedNames)
     }
 
-    /** JPEG bytes within [target], or null when no step is small enough. */
+    /** The largest JPEG found within [target], or null when no step is small enough. */
     private fun fitImage(source: SourceMedia, maxEdge: Int, target: Long): ByteArray? =
         codecs.withImage(source, maxEdge) { encoder ->
             var step: ImageFit.Step? = ImageFit.first(encoder.width, encoder.height)
-            var fitted: ByteArray? = null
-            while (step != null && fitted == null) {
+            var best: ByteArray? = null
+            var fits: ImageFit.Step? = null
+            var tooBig: ImageFit.Step? = null
+            var attempts = 0
+            while (step != null) {
                 checkCancelled()
                 val bytes = encoder.encode(step)
+                attempts++
                 if (bytes.isEmpty()) fail(MediaProblem.Unreadable)
-                if (bytes.size <= target) fitted = bytes
-                else step = ImageFit.next(step, bytes.size.toLong(), target)
+                if (bytes.size <= target) {
+                    fits = step
+                    if (bytes.size > (best?.size ?: 0)) best = bytes
+                } else {
+                    tooBig = step
+                }
+                step = when {
+                    fits == null -> ImageFit.next(step, bytes.size.toLong(), target)
+                    // well under the budget: try a step back up
+                    tooBig != null && attempts < MAX_ENCODES && checkNotNull(best).size < target * 3 / 4 ->
+                        ImageFit.between(fits, tooBig)
+                    else -> null
+                }
             }
-            fitted
+            best
         }
 
     /** The GIF unchanged or scaled down; null when only a still picture can fit. */
@@ -440,6 +455,7 @@ internal class MediaPipeline(
     private companion object {
         const val RETRY_EDGE = 1024
         const val VIDEO_RUNS = 3
+        const val MAX_ENCODES = 10
         const val REMUX_ROOM = 4096L
         const val COUNT_LIMIT = 1L shl 30
         const val GIF_TIME_LIMIT_MS = 60_000L
