@@ -32,7 +32,7 @@ object VideoPlanner {
      */
     fun plan(source: Source, targetBytes: Long): Plan? {
         val d = Math.max(1000L, source.durationMs)
-        val total = targetBytes * 7360 / d
+        val total = targetBytes.coerceIn(0L, Long.MAX_VALUE / 7360) * 7360 / d
         val audio = when {
             !source.hasAudio -> 0
             total >= 400_000 -> 64_000
@@ -51,7 +51,9 @@ object VideoPlanner {
         }
         val shortSideRaw = Math.min(tier, Math.min(source.width, source.height))
         val shortSide = Math.max(2, shortSideRaw - shortSideRaw % 2)
-        val maxFrameRate = if (source.frameRate > 0f) Math.min(tier, Math.ceil(source.frameRate.toDouble()).toInt()) else tier
+        val tierFps = if (video >= 300_000) 30 else 15
+        val maxFrameRate =
+            if (source.frameRate > 0f) Math.min(tierFps, Math.ceil(source.frameRate.toDouble()).toInt()) else tierFps
         return Plan(video.toInt(), audio, shortSide, maxFrameRate)
     }
 
@@ -66,8 +68,9 @@ object VideoPlanner {
      * Minimum bytes required for the duration, including audio when present.
      */
     fun minBytes(durationMs: Long, hasAudio: Boolean): Long {
-        val d = Math.max(1000L, durationMs)
         val minBps = MIN_VIDEO_BPS + (if (hasAudio) MIN_AUDIO_BPS else 0)
+        // Corrupt metadata must not wrap negative and make a video look free.
+        val d = durationMs.coerceIn(1000L, (Long.MAX_VALUE - 7359) / minBps)
         return (minBps * d + 7359) / 7360
     }
 
@@ -76,7 +79,7 @@ object VideoPlanner {
      */
     fun maxSeconds(targetBytes: Long, hasAudio: Boolean): Int {
         val minBps = MIN_VIDEO_BPS + (if (hasAudio) MIN_AUDIO_BPS else 0)
-        val v = targetBytes * 7360 / minBps / 1000
-        return if (v < 0) 0 else if (v > Int.MAX_VALUE) Int.MAX_VALUE else v.toInt()
+        val v = targetBytes.coerceIn(0L, Long.MAX_VALUE / 7360) * 7360 / minBps / 1000
+        return if (v > Int.MAX_VALUE) Int.MAX_VALUE else v.toInt()
     }
 }
