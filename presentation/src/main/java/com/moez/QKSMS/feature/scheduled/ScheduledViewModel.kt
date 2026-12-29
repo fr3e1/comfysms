@@ -7,9 +7,11 @@ import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkViewModel
 import dev.octoshrimpy.quik.common.util.ClipboardUtils
+import dev.octoshrimpy.quik.common.util.extensions.makeToast
 import dev.octoshrimpy.quik.interactor.DeleteScheduledMessages
 import dev.octoshrimpy.quik.interactor.SendScheduledMessage
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
+import dev.octoshrimpy.quik.util.ScheduledSendState
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.plusAssign
 import io.reactivex.schedulers.Schedulers
@@ -124,16 +126,16 @@ class ScheduledViewModel @Inject constructor(
         // edit message (fired after the confirmation dialog has been shown)
         view.editScheduledMessage
             .observeOn(Schedulers.io())
-            .doOnNext { selectedMessageId ->
-                scheduledMessageRepo.getScheduledMessage(selectedMessageId)
-                    ?.let { scheduledMessage ->
-                        navigator.showCompose(scheduledMessage)
-                        scheduledMessageRepo.deleteScheduledMessage(scheduledMessage.id)
-                    }
+            .map { selectedMessageId ->
+                ScheduledSendState(scheduledMessageRepo, context.filesDir)
+                    .edit(selectedMessageId) { navigator.showCompose(it) }
             }
             .observeOn(AndroidSchedulers.mainThread())
             .autoDisposable(view.scope())
-            .subscribe { view.clearSelection() }
+            .subscribe { edited ->
+                if (!edited) context.makeToast(R.string.comfy_scheduled_edit_sending)
+                view.clearSelection()
+            }
 
         // navigate back or unselect
         view.optionsItemIntent

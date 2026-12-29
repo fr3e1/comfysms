@@ -22,4 +22,5 @@
     <string name="comfy_scheduled_failed_text">Tap to open your scheduled messages.</string>
     <string name="comfy_reply_failed_title">Message not sent</string>
     <string name="comfy_reply_failed_text">Your text was kept as a draft. Tap to open it.</string>
+    <string name="comfy_scheduled_edit_sending">This message is being sent. Try editing it again in a moment.</string>
 </resources>
