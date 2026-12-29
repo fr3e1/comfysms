@@ -54,7 +54,8 @@ class UpdateScheduledMessageAlarms @Inject constructor(
             .map { scheduledMessageRepo.getScheduledMessages().map { Pair(it.id, it.date) } }
             .flatMap { rows ->
                 armThenSend(
-                    rows,
+                    // failed or interrupted sends wait for the user
+                    rows.filterNot { (id, _) -> sendScheduledMessage.holdBack(id) },
                     System.currentTimeMillis(),
                     { id, date -> alarmManager.setAlarm(date, alarmManager.getScheduledMessageIntent(id)) },
                     sendScheduledMessage::buildObservable

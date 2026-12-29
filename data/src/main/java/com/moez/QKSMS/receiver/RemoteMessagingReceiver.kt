@@ -74,7 +74,11 @@ class RemoteMessagingReceiver : BroadcastReceiver() {
     }
 }
 
-/** A reply that could not be stored as a message is kept as the thread's draft (unless it has one) and reported. */
+/** The draft holding both texts: an unsent reply never replaces what was already typed. */
+internal fun mergedDraft(draft: String?, reply: String): String =
+    if (draft.isNullOrEmpty()) reply else "$draft\n$reply"
+
+/** A reply that could not be stored as a message is added to the thread's draft and reported. */
 internal fun keepUnsentReply(
     conversationRepo: ConversationRepository,
     notificationManager: NotificationManager,
@@ -82,8 +86,7 @@ internal fun keepUnsentReply(
     body: String
 ) {
     try {
-        if (conversationRepo.getConversation(threadId)?.draft.isNullOrEmpty())
-            conversationRepo.saveDraft(threadId, body)
+        conversationRepo.saveDraft(threadId, mergedDraft(conversationRepo.getConversation(threadId)?.draft, body))
         notificationManager.notifyReplyFailed(threadId)
     } catch (e: Exception) {
         Timber.e(e, "couldn't keep the unsent reply for thread $threadId")

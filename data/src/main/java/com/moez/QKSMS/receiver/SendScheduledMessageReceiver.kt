@@ -38,6 +38,7 @@ class SendScheduledMessageReceiver : BroadcastReceiver() {
         Timber.v("received")
 
         intent.getLongExtra("id", -1L).takeIf { it >= 0 }?.let { id ->
+            if (sendScheduledMessage.holdBack(id)) return
             val result = goAsync()
             sendScheduledMessage.executeWithResult(id, { result.finish() }, { result.finish() })
         }

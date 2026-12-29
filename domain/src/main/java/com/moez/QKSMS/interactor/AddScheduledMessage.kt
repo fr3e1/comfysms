@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.interactor
 
 import java.io.File
 import dev.octoshrimpy.quik.util.ScheduledFiles
+import dev.octoshrimpy.quik.util.ScheduledSendState
 import android.content.Context
 import android.net.Uri
 import dev.octoshrimpy.quik.extensions.getName
@@ -58,15 +59,19 @@ class AddScheduledMessage @Inject constructor(
     /** Saves the message with its own copies of the attachments, or nothing at all. */
     private fun save(params: Params) {
         // saved first without attachments: the id names the directory they are copied into
-        val message = scheduledMessageRepo.saveScheduledMessage(
-            params.date,
-            params.subId,
-            params.recipients,
-            params.sendAsGroup,
-            params.body,
-            listOf(),
-            params.conversationId
-        )
+        val message = synchronized(ScheduledSendState.LOCK) {
+            scheduledMessageRepo.saveScheduledMessage(
+                params.date,
+                params.subId,
+                params.recipients,
+                params.sendAsGroup,
+                params.body,
+                listOf(),
+                params.conversationId
+            ).also { // a marker left under this id belongs to an older message
+                ScheduledSendState(scheduledMessageRepo, context.filesDir).release(it.id)
+            }
+        }
         val copies = mutableListOf<File>()
         try {
             params.attachments.forEach { uri ->
