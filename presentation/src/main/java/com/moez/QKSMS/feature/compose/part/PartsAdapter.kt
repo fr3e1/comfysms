@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.feature.compose.part
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.base.QkViewHolder
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.widget.QkContextMenuRecyclerView
@@ -53,6 +54,10 @@ class PartsAdapter @Inject constructor(
         }
 
     val clicks: Observable<Long> = Observable.merge(partBinders.map { it.clicks })
+
+    /** Set by the message list: holds select the message, taps toggle it while selecting. */
+    lateinit var onLongClick: (menuIfSelected: Boolean) -> Boolean
+    lateinit var onFileClick: () -> Unit
 
     private lateinit var message: Message
     private var previous: Message? = null
@@ -104,6 +109,12 @@ class PartsAdapter @Inject constructor(
             binder.audioState = audioState!!
 
         binder.bindPart(holder, part, message, canGroupWithPrevious, canGroupWithNext)
+
+        holder.itemView.setOnLongClickListener { onLongClick(true) }
+        // a button inside a part cannot open the part menu, so it always selects
+        holder.itemView.findViewById<View>(R.id.playPause)?.setOnLongClickListener { onLongClick(false) }
+        // file cards have no tap action of their own
+        if (binder is FileBinder) holder.itemView.setOnClickListener { onFileClick() }
     }
 
     override fun getItemViewType(position: Int): Int {
