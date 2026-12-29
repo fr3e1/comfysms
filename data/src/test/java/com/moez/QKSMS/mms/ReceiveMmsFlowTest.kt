@@ -85,6 +85,15 @@ class ReceiveMmsFlowTest {
         assertEquals(listOf("failed PERMANENT", "delete", "failed TRANSIENT", "delete"), fake.log)
     }
 
+    @Test fun acceptedMessageWithoutPartsIsStored() {
+        for (status in listOf(0, 0x80)) {
+            fake.log.clear()
+            fake.retrieved = { Retrieved(status, false) }
+            assertEquals(Status.DONE, run())
+            assertEquals(listOf("store", "sync", "stored", "ack", "deliver", "delete"), fake.log)
+        }
+    }
+
     @Test fun storeFailureKeepsTheFileForThreeRunsThenReports() {
         fake.stored = { null }
         assertEquals(Status.RETRY, run(previousRuns = 0))

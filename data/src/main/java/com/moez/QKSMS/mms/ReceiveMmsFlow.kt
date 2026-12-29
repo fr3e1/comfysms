@@ -46,6 +46,8 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
 
     companion object {
         const val MAX_RUNS = 3
+        private const val STATUS_ABSENT = 0
+        private const val STATUS_OK = 0x80
     }
 
     enum class Status { DONE, RETRY }
@@ -56,7 +58,9 @@ class ReceiveMmsFlow<M : Any>(private val steps: Steps<M>) {
         if (result != Outcome.OK) return fail(result)
 
         val retrieved = attempt("read") { steps.read() } ?: return fail(Outcome.TRANSIENT)
-        if (!retrieved.hasContent)
+        // an accepted message is stored even without parts (subject only, or empty): retrying would lose it
+        val accepted = retrieved.retrieveStatus == STATUS_ABSENT || retrieved.retrieveStatus == STATUS_OK
+        if (!retrieved.hasContent && !accepted)
             return fail(MmsDownloadPolicy.outcomeOfRetrieve(retrieved.retrieveStatus, false))
 
         val lastRun = previousRuns >= MAX_RUNS - 1
