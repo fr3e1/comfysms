@@ -33,7 +33,7 @@
     <string name="comfy_media_no_space_text">Free up some space and try again.</string>
     <string name="comfy_media_not_created_title">Message not sent</string>
     <string name="comfy_media_not_created_text">The message couldn\'t be created. Your text and attachments are still here.</string>
-    <string name="comfy_media_gif_still">The GIF was too large and was sent as a picture.</string>
+    <string name="comfy_media_gif_still">The animation was too large and was sent as a picture.</string>
     <string name="comfy_media_downloading">Downloading media…</string>
     <string name="comfy_media_failed">Couldn\'t download. Tap to retry.</string>
     <string name="comfy_media_gone">This media is no longer available.</string>

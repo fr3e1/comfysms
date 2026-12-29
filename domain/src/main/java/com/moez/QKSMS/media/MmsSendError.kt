@@ -38,9 +38,10 @@ object MmsSendError {
             }
         }
         return when (code) {
-            3, 8 -> Kind.NO_CONNECTION
+            // 4, "HTTP failure", is also what the platform reports for a connection that drops
+            3, 4, 8 -> Kind.NO_CONNECTION
             11 -> Kind.DATA_OFF
-            4, CODE_REJECTED -> Kind.CARRIER
+            CODE_REJECTED -> Kind.CARRIER
             2, 7, 12 -> Kind.SETUP
             9, 10 -> Kind.SIM
             13, CODE_TOO_LARGE -> Kind.TOO_LARGE

@@ -93,4 +93,29 @@ class VideoPlannerTest {
         assertEquals(0, VideoPlanner.maxSeconds(0, false))
         assertEquals(0, VideoPlanner.maxSeconds(-1000, true))
     }
+
+    private val base = VideoPlanner.Plan(600_000, 0, 360, 30)
+
+    @Test fun retryScalesBitrateAndKeepsTheResolution() {
+        assertEquals(VideoPlanner.Plan(380_000, 0, 360, 30), VideoPlanner.retry(base, 1_500_000, 1_000_000, 20_000))
+    }
+
+    @Test fun retryDropsResolutionOnlyWhenTheBitrateIsTooLowForIt() {
+        assertEquals(VideoPlanner.Plan(114_000, 0, 240, 15), VideoPlanner.retry(base, 5_000_000, 1_000_000, 20_000))
+    }
+
+    @Test fun retryDropsOneResolutionWhenTheEncoderIsStuck() {
+        assertEquals(
+            VideoPlanner.Plan(518_181, 0, 240, 15),
+            VideoPlanner.retry(base, 1_100_000, 1_000_000, 20_000, stuck = true)
+        )
+    }
+
+    @Test fun retryGoesUpAfterAnUndershoot() {
+        assertEquals(VideoPlanner.Plan(1_140_000, 0, 360, 30), VideoPlanner.retry(base, 500_000, 1_000_000, 20_000))
+    }
+
+    @Test fun retryWithNothingLeftToChangeIsNull() {
+        assertNull(VideoPlanner.retry(VideoPlanner.Plan(80_000, 0, 144, 15), 2_000_000, 100_000, 20_000))
+    }
 }
