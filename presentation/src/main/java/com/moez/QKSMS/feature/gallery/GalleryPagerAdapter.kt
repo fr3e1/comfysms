@@ -22,8 +22,11 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
+import com.google.android.exoplayer2.ExoPlaybackException
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.ExoPlayerFactory
+import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.source.ExtractorMediaSource
 import com.google.android.exoplayer2.trackselection.AdaptiveTrackSelection
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector
@@ -41,7 +44,7 @@ import dev.octoshrimpy.quik.model.MmsPart
 import dev.octoshrimpy.quik.util.GlideApp
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
-import java.util.*
+import timber.log.Timber
 import javax.inject.Inject
 
 class GalleryPagerAdapter @Inject constructor(private val context: Context) : QkRealmAdapter<MmsPart, QkViewHolder>() {
@@ -54,8 +57,11 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
 
     val clicks: Subject<View> = PublishSubject.create()
 
+    /** The video of a page that can't be played here, to be opened in another app */
+    val openWith: Subject<MmsPart> = PublishSubject.create()
+
     private val contentResolver = context.contentResolver
-    private val exoPlayers = Collections.newSetFromMap(WeakHashMap<ExoPlayer?, Boolean>())
+    private val players = mutableMapOf<QkViewHolder, ExoPlayer>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QkViewHolder {
         val inflater = LayoutInflater.from(parent.context)
@@ -108,19 +114,63 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
                 }
             }
 
-            VIEW_TYPE_VIDEO -> {
-                val binding = GalleryVideoPageBinding.bind(holder.itemView)
-                val videoTrackSelectionFactory = AdaptiveTrackSelection.Factory(null)
-                val trackSelector = DefaultTrackSelector(videoTrackSelectionFactory)
-                val exoPlayer = ExoPlayerFactory.newSimpleInstance(context, trackSelector)
-                binding.video.player = exoPlayer
-                exoPlayers.add(exoPlayer)
-
-                val dataSourceFactory = DefaultDataSourceFactory(context, Util.getUserAgent(context, "QUIK"))
-                val videoSource = ExtractorMediaSource.Factory(dataSourceFactory).createMediaSource(part.getUri())
-                exoPlayer?.prepare(videoSource)
-            }
+            VIEW_TYPE_VIDEO -> createPlayer(holder, part)
         }
+    }
+
+    // A cached page can come back on screen without being bound again
+    override fun onViewAttachedToWindow(holder: QkViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        if (holder.itemViewType == VIEW_TYPE_VIDEO && holder !in players) {
+            getItem(holder.adapterPosition)?.let { part -> createPlayer(holder, part) }
+        }
+    }
+
+    override fun onViewDetachedFromWindow(holder: QkViewHolder) {
+        super.onViewDetachedFromWindow(holder)
+        releasePlayer(holder)
+    }
+
+    override fun onViewRecycled(holder: QkViewHolder) {
+        super.onViewRecycled(holder)
+        releasePlayer(holder)
+    }
+
+    private fun createPlayer(holder: QkViewHolder, part: MmsPart) {
+        releasePlayer(holder)
+
+        val binding = GalleryVideoPageBinding.bind(holder.itemView)
+        val videoTrackSelectionFactory = AdaptiveTrackSelection.Factory(null)
+        val trackSelector = DefaultTrackSelector(videoTrackSelectionFactory)
+        val exoPlayer = ExoPlayerFactory.newSimpleInstance(context, trackSelector)
+        players[holder] = exoPlayer
+        binding.video.player = exoPlayer
+
+        binding.error.isVisible = false
+        binding.error.setOnClickListener(clicks::onNext)
+        binding.openWith.setOnClickListener { if (part.isValid) openWith.onNext(part) }
+        val partId = part.id
+        exoPlayer.addListener(object : Player.EventListener {
+            override fun onPlayerError(error: ExoPlaybackException) {
+                // The exception itself can name the file, so only its kind is logged
+                Timber.w("Playback of part $partId failed, error type ${error.type}")
+                binding.error.isVisible = true
+            }
+        })
+
+        val dataSourceFactory = DefaultDataSourceFactory(context, Util.getUserAgent(context, "QUIK"))
+        val videoSource = ExtractorMediaSource.Factory(dataSourceFactory).createMediaSource(part.getUri())
+        exoPlayer.prepare(videoSource)
+    }
+
+    private fun releasePlayer(holder: QkViewHolder) {
+        val exoPlayer = players.remove(holder) ?: return
+        GalleryVideoPageBinding.bind(holder.itemView).video.player = null
+        exoPlayer.release()
+    }
+
+    fun pauseAll() {
+        players.values.forEach { exoPlayer -> exoPlayer.playWhenReady = false }
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -133,7 +183,7 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
     }
 
     fun destroy() {
-        exoPlayers.forEach { exoPlayer -> exoPlayer?.release() }
+        players.keys.toList().forEach(::releasePlayer)
     }
 
 }

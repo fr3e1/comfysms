@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.interactor
 
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Flowable
+import java.io.IOException
 import javax.inject.Inject
 
 class SaveImage @Inject constructor(
@@ -28,7 +29,7 @@ class SaveImage @Inject constructor(
 
     override fun buildObservable(params: Long): Flowable<*> {
         return Flowable.just(params)
-                .doOnNext { partId -> messageRepo.savePart(partId) }
+                .doOnNext { partId -> messageRepo.savePart(partId) ?: throw IOException("part not saved") }
     }
 
 }

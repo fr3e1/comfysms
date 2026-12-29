@@ -69,7 +69,9 @@ class PermissionManagerImpl @Inject constructor(private val context: Context) : 
     }
 
     override fun hasStorage(): Boolean {
-        return hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        // API 29+ saves through MediaStore, which needs no permission (it isn't declared there either)
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
 
     override fun hasRecordAudio(): Boolean {

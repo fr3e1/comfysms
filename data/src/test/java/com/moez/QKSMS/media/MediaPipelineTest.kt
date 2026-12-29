@@ -1,0 +1,271 @@
+/*
+ * Copyright (C) 2026 ComfySMS contributors
+ *
+ * This file is part of ComfySMS, based on QUIK and QKSMS.
+ *
+ * ComfySMS is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * ComfySMS is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with ComfySMS.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package dev.octoshrimpy.quik.media
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.CancellationException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val LIMIT = 300 * 1024
+
+class MediaPipelineTest {
+
+    @get:Rule val temp = TemporaryFolder()
+
+    private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+    private val gif = "GIF89a".toByteArray()
+    private val mp4 = byteArrayOf(0, 0, 0, 24) + "ftypisom".toByteArray()
+    private val pdf = "%PDF".toByteArray()
+
+    private fun bytes(header: ByteArray, size: Int) = header.copyOf(size)
+
+    private class Source(
+        private val data: ByteArray?,
+        private val name: String? = "a",
+        private val own: File? = null,
+        private val reported: Long = data?.size?.toLong() ?: -1
+    ) : SourceMedia {
+        override fun ownFile() = own
+        override fun declaredType(): String? = null
+        override fun name() = name
+        override fun reportedSize() = reported
+        override fun open(): InputStream? = data?.let(::ByteArrayInputStream)
+    }
+
+    private class Codecs : MediaCodecs {
+        var info: VideoInfo? = VideoInfo(1280, 720, 10_000, 30f, "video/avc", listOf("audio/mp4a-latm"))
+        var imageSize: (ImageFit.Step) -> Int = { 10_000 }
+        var decode: (Int) -> Unit = {}
+        var gifSize: (Int) -> Int = { 10_000 }
+        var videoSize: (Int) -> Int = { 100_000 }
+        val edges = mutableListOf<Int>()
+        val gifEdges = mutableListOf<Int>()
+        val plans = mutableListOf<VideoPlanner.Plan>()
+
+        override fun probeVideo(source: SourceMedia) = info
+
+        override fun <T> withImage(source: SourceMedia, maxEdge: Int, block: (ImageEncoder) -> T): T {
+            edges += maxEdge
+            decode(maxEdge)
+            return block(object : ImageEncoder {
+                override val width = maxEdge
+                override val height = maxEdge / 2
+                override fun encode(step: ImageFit.Step) = ByteArray(imageSize(step))
+            })
+        }
+
+        override fun scaleGif(source: SourceMedia, maxEdge: Int): ByteArray {
+            gifEdges += maxEdge
+            return ByteArray(gifSize(maxEdge))
+        }
+
+        override fun transcode(
+            source: SourceMedia,
+            info: VideoInfo,
+            plan: VideoPlanner.Plan,
+            output: File,
+            isCancelled: () -> Boolean,
+            onPercent: (Int) -> Unit
+        ) {
+            plans += plan
+            onPercent(50)
+            output.writeBytes(ByteArray(videoSize(plans.size)))
+        }
+    }
+
+    private val codecs = Codecs()
+    private val progress = mutableListOf<MediaPrepareEvent.Progress>()
+    private var cancelled = false
+    private val output by lazy { File(temp.root, "out") }
+
+    private fun run(vararg sources: SourceMedia) =
+        MediaPipeline(codecs, { output }, { cancelled }, { progress += it }).run(sources.toList(), LIMIT, 1, 0)
+
+    private fun problem(vararg sources: SourceMedia): MediaProblem {
+        try {
+            run(*sources)
+        } catch (e: MediaException) {
+            assertFalse("output must be deleted", output.exists())
+            return e.problem
+        }
+        throw AssertionError("expected a failure")
+    }
+
+    @Test fun nothingToDo() {
+        assertEquals(PipelineResult(emptyList(), false, null), run())
+    }
+
+    @Test fun unreadableSources() {
+        assertEquals(MediaProblem.Unreadable, problem(Source(null)))
+        assertEquals(MediaProblem.Unreadable, problem(Source(ByteArray(0))))
+        val throwing = object : SourceMedia by Source(jpeg) {
+            override fun open(): InputStream = throw SecurityException()
+        }
+        assertEquals(MediaProblem.Unreadable, problem(Source(bytes(pdf, 100)), throwing))
+    }
+
+    @Test fun unknownSizeIsCounted() {
+        val result = run(Source(bytes(pdf, 5_000), reported = -1))
+        assertEquals(5_000L, result.items.single().sizeBytes)
+    }
+
+    @Test fun ownFilesThatFitPassThrough() {
+        val file = temp.newFile("p.jpg").apply { writeBytes(bytes(jpeg, 1_000)) }
+        val result = run(Source(file.readBytes(), own = file))
+        assertEquals(PreparedFile(file, "image/jpeg", "p.jpg", 1_000), result.items.single())
+        assertNull(result.directory)
+        assertTrue(codecs.edges.isEmpty())
+    }
+
+    @Test fun ownFileTooBigIsPrepared() {
+        val file = temp.newFile("p.jpg").apply { writeBytes(bytes(jpeg, LIMIT)) }
+        val result = run(Source(file.readBytes(), own = file))
+        assertEquals(output, result.directory)
+        assertEquals(1, codecs.edges.size)
+    }
+
+    @Test fun imagesBecomeUniquelyNamedJpegsInOrder() {
+        codecs.imageSize = { if (it.quality > 70) 200_000 else 10_000 }
+        val source = Source(bytes(jpeg, 500_000), name = "IMG.png")
+        val result = run(source, source)
+        assertEquals(listOf("IMG.jpg", "IMG_2.jpg"), result.items.map { it.fileName })
+        assertEquals(listOf("0", "1"), result.items.map { it.file.parentFile?.name })
+        assertTrue(result.items.all { it.mimeType == "image/jpeg" && it.file.length() == 10_000L })
+    }
+
+    @Test fun imageThatNeverFitsIsTooLarge() {
+        codecs.imageSize = { LIMIT }
+        assertEquals(MediaProblem.TooLarge(300), problem(Source(bytes(jpeg, 500_000))))
+    }
+
+    @Test fun outOfMemoryRetriesSmallerThenGivesUp() {
+        codecs.decode = { if (it > 1024) throw OutOfMemoryError() }
+        run(Source(bytes(jpeg, 500_000)))
+        assertEquals(listOf(2048, 1024), codecs.edges)
+        output.deleteRecursively()
+        codecs.decode = { throw OutOfMemoryError() }
+        assertEquals(MediaProblem.Unreadable, problem(Source(bytes(jpeg, 500_000))))
+    }
+
+    @Test fun decoderErrorIsUnreadable() {
+        codecs.decode = { throw IOException("decode") }
+        assertEquals(MediaProblem.Unreadable, problem(Source(bytes(jpeg, 500_000))))
+    }
+
+    @Test fun smallGifIsCopiedUnchanged() {
+        val data = bytes(gif, 1_000)
+        val result = run(Source(data, name = "x.gif"))
+        assertArrayEquals(data, result.items.single().file.readBytes())
+        assertTrue(codecs.gifEdges.isEmpty())
+    }
+
+    @Test fun bigGifIsScaledDownInSteps() {
+        codecs.gifSize = { if (it > 240) LIMIT else 1_000 }
+        val result = run(Source(bytes(gif, 900_000)))
+        assertEquals(listOf(480, 320, 240), codecs.gifEdges)
+        assertEquals("image/gif", result.items.single().mimeType)
+        assertFalse(result.gifBecameStill)
+    }
+
+    @Test fun gifThatCannotShrinkBecomesStill() {
+        codecs.gifSize = { if (it == 480) throw IOException("gif encode") else LIMIT }
+        val result = run(Source(bytes(gif, 900_000), name = "x.gif"))
+        assertEquals(listOf(480, 320, 240, 160), codecs.gifEdges)
+        assertTrue(result.gifBecameStill)
+        assertEquals("x.jpg", result.items.single().fileName)
+    }
+
+    @Test fun compatibleVideoWithinBudgetIsCopied() {
+        val result = run(Source(bytes(mp4, 100_000), name = "v.mp4"))
+        assertEquals(100_000L, result.items.single().sizeBytes)
+        assertTrue(codecs.plans.isEmpty())
+    }
+
+    @Test fun incompatibleVideoIsTranscodedWithProgress() {
+        codecs.info = codecs.info?.copy(videoMime = "video/hevc")
+        val result = run(Source(bytes(mp4, 100_000), name = "v.mov"))
+        assertEquals("v.mp4", result.items.single().fileName)
+        assertEquals(listOf(0, 50), progress.map { it.percent })
+        assertTrue(progress.all { it.isVideo && it.count == 1 })
+    }
+
+    @Test fun unknownDimensionsAreNotTranscodedToTwoPixels() {
+        codecs.info = codecs.info?.copy(width = 0, height = 0)
+        run(Source(bytes(mp4, 2_000_000)))
+        assertTrue(codecs.plans.single().shortSide >= 144)
+    }
+
+    @Test fun overshootLowersTheTarget() {
+        codecs.videoSize = { if (it == 1) 400_000 else 100_000 }
+        run(Source(bytes(mp4, 2_000_000)))
+        assertEquals(2, codecs.plans.size)
+        assertTrue(codecs.plans[1].videoBitrate < codecs.plans[0].videoBitrate)
+    }
+
+    @Test fun videoStillOverAfterThreeRunsIsTooLong() {
+        codecs.videoSize = { 290_000 }
+        assertTrue(problem(Source(bytes(mp4, 2_000_000))) is MediaProblem.VideoTooLong)
+        assertEquals(3, codecs.plans.size)
+    }
+
+    @Test fun videoTooLongAloneAndTooLargeWithOthers() {
+        codecs.info = codecs.info?.copy(durationMs = 600_000)
+        val video = Source(bytes(mp4, 50_000_000))
+        val alone = problem(video) as MediaProblem.VideoTooLong
+        assertTrue(alone.maxSeconds in 1..30)
+        assertEquals(300, alone.limitKb)
+        assertEquals(MediaProblem.TooLarge(300), problem(video, Source(bytes(pdf, 10))))
+    }
+
+    @Test fun unprobeableOrEmptyVideoOutput() {
+        codecs.videoSize = { 0 }
+        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
+        codecs.info = null
+        assertEquals(MediaProblem.Unreadable, problem(Source(bytes(mp4, 2_000_000))))
+    }
+
+    @Test fun otherFilesMustFitAsTheyAre() {
+        assertEquals(MediaProblem.TooLarge(300), problem(Source(bytes(pdf, LIMIT))))
+    }
+
+    @Test fun underReportedSizeIsCaught() {
+        assertEquals(MediaProblem.TooLarge(300), problem(Source(bytes(pdf, LIMIT), reported = 10)))
+    }
+
+    @Test fun cancellationDeletesTheOutput() {
+        codecs.imageSize = { cancelled = true; 1_000 }
+        try {
+            run(Source(bytes(jpeg, 1_000)), Source(bytes(jpeg, 1_000)))
+            fail()
+        } catch (e: CancellationException) {
+            assertFalse(output.exists())
+        }
+    }
+}

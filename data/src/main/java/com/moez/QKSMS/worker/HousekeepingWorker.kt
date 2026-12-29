@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.worker
 
+import dev.octoshrimpy.quik.util.ScheduledFiles
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -61,6 +62,8 @@ class HousekeepingWorker(appContext: Context, workerParams: WorkerParameters)
             )
         }
 
+        private const val TEMP_FILE_AGE_MS = 24 * 60 * 60 * 1000L
+
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORKER_TAG)
         }
@@ -79,6 +82,8 @@ class HousekeepingWorker(appContext: Context, workerParams: WorkerParameters)
 
         removeOrphanedComposeDelayCancelledAttachments(twoHoursAgo)
 
+        removeStaleMediaTempFiles(System.currentTimeMillis() - TEMP_FILE_AGE_MS)
+
         return Result.success()
     }
 
@@ -88,12 +93,9 @@ class HousekeepingWorker(appContext: Context, workerParams: WorkerParameters)
 
         // remove orphaned scheduled message dirs in files dir
         File(applicationContext.filesDir,"")
-            // get dirs that match prefix 'scheduled-'
-            .listFiles { entry -> entry.isDirectory && entry.name.startsWith(Constants.SCHEDULED_MESSAGE_FILE_PREFIX) }
-            // filter out any dirs that have an associated scheduled message in db
-            ?.filterNot {
-                scheduledMessageIds.contains(it.name.substringAfter('-').toLong())
-            }
+            .listFiles { entry -> entry.isDirectory }
+            // only scheduled message dirs without an associated scheduled message in db
+            ?.filter { dir -> ScheduledFiles.parseId(dir.name)?.let { it !in scheduledMessageIds } == true }
             // recursively delete orphan dir
             ?.forEach { it.deleteRecursively() }
     }
@@ -119,8 +121,24 @@ class HousekeepingWorker(appContext: Context, workerParams: WorkerParameters)
         // find dirs in cache dir
         applicationContext.cacheDir.listFiles { entry ->
             entry.isDirectory &&
-                    entry.name.startsWith(Constants.DELAY_CANCELLED_CACHED_ATTACHMENTS_FILE_PREFIX)
+                    entry.name.startsWith(Constants.DELAY_CANCELLED_CACHED_ATTACHMENTS_FILE_PREFIX) &&
                     (entry.lastModified() < removeOlderThan)
         }?.forEach { it.deleteRecursively() }  // recursively delete dir
+
+    /** PDU files and prepared or keyboard media left behind by sends and downloads. */
+    private fun removeStaleMediaTempFiles(removeOlderThan: Long) {
+        applicationContext.cacheDir.listFiles { entry ->
+            entry.isFile &&
+                    (entry.name.startsWith("send.") || entry.name.startsWith("download.")) &&
+                    entry.name.endsWith(".dat") &&
+                    (entry.lastModified() < removeOlderThan)
+        }?.forEach { it.delete() }
+
+        listOf("prepared-media", "keyboard-media").forEach { parent ->
+            File(applicationContext.cacheDir, parent)
+                .listFiles { entry -> entry.isDirectory && entry.lastModified() < removeOlderThan }
+                ?.forEach { it.deleteRecursively() }
+        }
+    }
 
 }

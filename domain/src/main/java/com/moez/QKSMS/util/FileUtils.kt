@@ -18,6 +18,11 @@
  */
 package dev.octoshrimpy.quik.util
 
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.IOException
+import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MediaException
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -154,6 +159,59 @@ object FileUtils {
                     Pair(uri, null)
             }
         }
+
+    /**
+     * Stream-copies what [open] returns to [target]. A missing, unreadable or empty source is
+     * [MediaProblem.Unreadable], a failed write [MediaProblem.NoSpace].
+     */
+    fun copyChecked(open: () -> InputStream?, target: File) {
+        val input = try {
+            open()
+        } catch (e: Exception) {
+            null
+        } ?: throw MediaException(MediaProblem.Unreadable)
+
+        var total = 0L
+        input.use {
+            try {
+                target.parentFile?.mkdirs()
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = try {
+                            input.read(buffer)
+                        } catch (e: Exception) {
+                            throw MediaException(MediaProblem.Unreadable)
+                        }
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        total += count
+                    }
+                }
+            } catch (e: IOException) {
+                throw MediaException(MediaProblem.NoSpace)
+            }
+        }
+        if (total == 0L) throw MediaException(MediaProblem.Unreadable)
+    }
+
+    /** Copies a source into a destination; throws [IOException] if either doesn't open or nothing was copied. */
+    fun copyNonEmpty(input: () -> InputStream?, output: () -> OutputStream?) {
+        val copied = (input() ?: throw IOException("source not opened")).use { source ->
+            (output() ?: throw IOException("destination not opened")).use { source.copyTo(it) }
+        }
+        if (copied == 0L) throw IOException("nothing copied")
+    }
+
+    /** Deletes [files] laid out as `<message dir>/<unique dir>/<name>`, and the directories that leaves empty. */
+    fun deleteCopies(files: Collection<File>) {
+        files.forEach { file ->
+            file.delete()
+            // File.delete only removes a directory when it is empty
+            file.parentFile?.delete()
+            file.parentFile?.parentFile?.delete()
+        }
+    }
 
     fun deleteFile(uri: Uri): Boolean {
         return try {

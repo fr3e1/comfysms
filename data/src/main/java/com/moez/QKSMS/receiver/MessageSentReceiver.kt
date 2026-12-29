@@ -18,6 +18,12 @@
  */
 package dev.octoshrimpy.quik.receiver
 
+import dev.octoshrimpy.quik.worker.MmsSendWatchdogWorker
+import dev.octoshrimpy.quik.media.MmsSendError
+import com.google.android.mms.pdu_alt.SendConf
+import com.google.android.mms.pdu_alt.PduParser
+import com.google.android.mms.pdu_alt.PduHeaders
+import android.telephony.SmsManager
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -35,13 +41,27 @@ class MessageSentReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_QUIK_MESSAGE_ID = "messageId"
         const val EXTRA_IS_NOTIFY = "isNotify"
+        /** An [MmsSendError] code for a message that never reached the system. */
+        const val EXTRA_LOCAL_ERROR = "localError"
+
+        /**
+         * The error code to record for a send result, or null when the message was sent. [responseStatus] is the
+         * MMSC's answer, null when there is none. Partial success counts as sent: a resend would reach some twice.
+         */
+        fun failureCode(localError: Int, resultCode: Int, responseStatus: Int?): Int? = when {
+            localError > 0 -> localError
+            resultCode != Activity.RESULT_OK -> resultCode
+            responseStatus == null || MmsSendError.isAccepted(responseStatus) -> null
+            responseStatus == PduHeaders.RESPONSE_STATUS_ERROR_TRANSIENT_PARTIAL_SUCCESS -> null
+            else -> MmsSendError.CODE_REJECTED
+        }
     }
 
     @Inject lateinit var markSent: MarkSent
     @Inject lateinit var markFailed: MarkFailed
     @Inject lateinit var messageRepo: MessageRepository
 
-    override fun onReceive(context: Context?, intent: Intent) {
+    override fun onReceive(context: Context, intent: Intent) {
         AndroidInjection.inject(this, context)
 
         Timber.v("received")
@@ -57,23 +77,31 @@ class MessageSentReceiver : BroadcastReceiver() {
             return
         }
 
-        intent.extras?.getLong(EXTRA_QUIK_MESSAGE_ID)?.takeIf { it > 0 }
-            ?.let { messageId ->
-                Timber.v("resultcode: $resultCode")
+        val messageId = intent.getLongExtra(EXTRA_QUIK_MESSAGE_ID, 0)
+        if (messageId <= 0) {
+            Timber.e("couldn't get message id")
+            return
+        }
 
-                val pendingResult = goAsync()
+        val failure = failureCode(intent.getIntExtra(EXTRA_LOCAL_ERROR, 0), resultCode, responseStatus(intent))
+        Timber.v("resultcode: $resultCode, failure: $failure")
 
-                when (pendingResult.resultCode) {
-                    Activity.RESULT_OK ->
-                        markSent.execute(messageId) { pendingResult.finish() }
+        MmsSendWatchdogWorker.cancel(context, messageId)
 
-                    else -> markFailed.execute(
-                        MarkFailed.Params(messageId, pendingResult.resultCode)
-                    ) {
-                        pendingResult.finish()
-                    }
-                }
-            } ?: let { Timber.e("couldn't get message id") }
+        val pendingResult = goAsync()
+        val finish = { pendingResult.finish() }
+        val finishOnError: (Throwable) -> Unit = { pendingResult.finish() }
+
+        if (failure == null) markSent.executeWithResult(messageId, finish, finishOnError)
+        else markFailed.executeWithResult(MarkFailed.Params(messageId, failure), finish, finishOnError)
+    }
+
+    private fun responseStatus(intent: Intent): Int? = try {
+        intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA)
+            ?.let { (PduParser(it).parse() as? SendConf)?.responseStatus }
+    } catch (e: Exception) {
+        Timber.w(e, "unreadable send confirmation")
+        null
     }
 
 }
