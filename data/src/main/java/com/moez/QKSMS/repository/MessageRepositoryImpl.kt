@@ -600,11 +600,11 @@ open class MessageRepositoryImpl @Inject constructor(
         ) {
             val message = checkNotNull(syncProviderMessage(uri, group, hidden = true)) { "sync failed" }
             stored = message
+            // before anything else: a death from here on ends as a failed message, not "sending" for ever
+            watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
             applyReaction(message, reaction, targetMessageId, sendTime.takeIf { delayMs > 0 })
             message
         } ?: return listOf()
-
-        watch(message.id, delayMs + MmsSendWatchdogWorker.TIMEOUT_MS)
 
         if (delayMs > 0) {
             queueDelayed(message.id, sendTime, delayMs)
@@ -641,7 +641,10 @@ open class MessageRepositoryImpl @Inject constructor(
 
     /** Removes a reaction message that will never be sent, so that a resync can't bring it back. */
     private fun discardReaction(uri: Uri, messageId: Long?) {
-        messageId?.let { id -> tryOrNull(true) { deleteMessages(listOf(id)) } }
+        messageId?.let { id ->
+            tryOrNull(true) { MmsSendWatchdogWorker.cancel(context, id) }
+            tryOrNull(true) { deleteMessages(listOf(id)) }
+        }
         tryOrNull(true) { context.contentResolver.delete(uri, null, null) }
     }
 
