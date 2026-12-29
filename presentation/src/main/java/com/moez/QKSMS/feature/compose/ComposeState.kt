@@ -56,4 +56,5 @@ data class ComposeState(
     val selectedMessagesHaveDownload: Boolean = false,
     val preparing: MediaPrepareEvent.Progress? = null,
     val storing: Boolean = false,
+    val copyingKeyboard: Boolean = false,
 )

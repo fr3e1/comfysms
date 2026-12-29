@@ -53,6 +53,7 @@ import dev.octoshrimpy.quik.common.widget.QkContextMenuRecyclerView
 import dev.octoshrimpy.quik.compat.SubscriptionManagerCompat
 import dev.octoshrimpy.quik.extensions.asObservable
 import dev.octoshrimpy.quik.extensions.getName
+import dev.octoshrimpy.quik.feature.compose.media.HeldContent
 import dev.octoshrimpy.quik.feature.compose.media.KeyboardMedia
 import dev.octoshrimpy.quik.feature.compose.media.OutgoingSend
 import dev.octoshrimpy.quik.manager.MmsDownloadManager
@@ -112,6 +113,7 @@ import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.BehaviorSubject
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
+import io.realm.Realm
 import timber.log.Timber
 import java.io.File
 import java.text.SimpleDateFormat
@@ -166,7 +168,8 @@ class ComposeViewModel @Inject constructor(
 
     /** What the current view still has to do once a send or an attach has ended. */
     private sealed class ComposerEvent {
-        class Sent(val scheduled: Boolean) : ComposerEvent()
+        class Sent(val scheduled: Boolean, val draft: String) : ComposerEvent()
+        class Draft(val text: String) : ComposerEvent()
         class Problem(val problem: MediaProblem) : ComposerEvent()
     }
 
@@ -175,6 +178,14 @@ class ComposeViewModel @Inject constructor(
     private val send = OutgoingSend { progress, storing -> newState { copy(preparing = progress, storing = storing) } }
     private var cleared = false
     private var pendingSharedText = sharedText
+
+    private val held = HeldContent<Attachment>()
+    private val cancelling = HashSet<Long>()
+    private var keyboardCopies = 0
+    private var composer: ComposeView? = null
+    private var composerText = ""
+    private var visible = false
+    private var closing = false
     private val chipsReducer: Subject<(List<Recipient>) -> List<Recipient>> = PublishSubject.create()
     private val conversation: Subject<Conversation> = BehaviorSubject.create()
     private val messages: Subject<List<Message>> = BehaviorSubject.create()
@@ -204,8 +215,7 @@ class ComposeViewModel @Inject constructor(
         newState { copy(attachments = sharedAttachments) }
 
         val initialConversation = threadId.takeIf { it != 0L }
-            ?.let(conversationRepo::getConversationAsync)
-            ?.asObservable()
+            ?.let(::watchConversation)
             ?: Observable.empty()
 
         val selectedConversation = selectedChips
@@ -239,7 +249,7 @@ class ComposeViewModel @Inject constructor(
             .filter { conversation ->
                 conversation.isValid.also { if (!it) newState { copy(hasError = true) } }
             }
-            .subscribe(conversation::onNext)
+            .subscribe(conversation::onNext, ::streamFailed)
 
         if (addresses.isNotEmpty())
             selectedChips.onNext(addresses.map { address -> Recipient(address = address) })
@@ -277,7 +287,7 @@ class ComposeViewModel @Inject constructor(
                     messages
                 }
                 .switchMap { messages -> messages.asObservable() }
-                .subscribe(messages::onNext)
+                .subscribe(messages::onNext, ::streamFailed)
 
         disposables += conversation
                 .map { conversation -> conversation.getTitle() }
@@ -292,7 +302,7 @@ class ComposeViewModel @Inject constructor(
                 .takeUntil(state.map { it.query }.filter { it.isEmpty() })
                 .filter { messages -> messages.isLoaded }
                 .filter { messages -> messages.isValid }
-                .subscribe(searchResults::onNext)
+                .subscribe(searchResults::onNext, ::streamFailed)
 
         // on conversation change/init, work out how many non-me participants of the conversation
         // have a valid address (subscriber number) for replying/sending to
@@ -341,19 +351,45 @@ class ComposeViewModel @Inject constructor(
                     .toObservable()
             }
             .observeOn(AndroidSchedulers.mainThread())
-            .subscribe { liveResults ->
+            .subscribe({ liveResults ->
                 val hasAny = liveResults.isNotEmpty()
                 newState { copy(hasScheduledMessages = hasAny) }
-            }
+            }, ::streamFailed)
 
         // actions
         if (mode == "scheduling")
             newState { copy(scheduling = true) }
     }
 
+    /**
+     * The conversation as unmanaged copies. A resync deletes and re-creates the row in one transaction:
+     * the query follows the new row, where a single object would be invalid for good. An empty result
+     * means the conversation is really gone.
+     */
+    private fun watchConversation(id: Long): Observable<Conversation> =
+        conversationRepo.getConversations(id)
+            .asObservable()
+            .filter { it.isLoaded && it.isValid }
+            .doOnNext { if (it.isEmpty()) newState { copy(hasError = true) } }
+            .mapNotNull { results -> results.firstOrNull() }
+            .map { row -> Realm.getDefaultInstance().use { it.copyFromRealm(row) } }
+
+    private fun streamFailed(error: Throwable) {
+        Timber.e("conversation stream failed: ${error.javaClass.simpleName}") // log-ok: exception class name only
+    }
+
     @SuppressLint("StringFormatInvalid")
     override fun bindView(view: ComposeView) {
         super.bindView(view)
+        composer = view
+
+        view.textChangedIntent
+            .autoDisposable(view.scope())
+            .subscribe { composerText = it.toString() }
+
+        view.activityVisibleIntent
+            .autoDisposable(view.scope())
+            .subscribe { visible = it }
 
         val sharing = (sharedText.isNotEmpty() || sharedAttachments.isNotEmpty())
         if (shouldShowContacts) {
@@ -732,65 +768,11 @@ class ComposeViewModel @Inject constructor(
                     }
                 }
 
-        // cancel sending a delayed message
+        // cancel sending a delayed message, whatever the composer is doing
         view.cancelDelayedIntent
-            // it refills the composer, so not while the composer's message is being sent
-            .filter { !send.locked }
-            // most important thing first - cancel the send timer
-            .map {
-                messageId -> messageRepo.cancelDelayedSmsAlarm(messageId)
-
-                messageRepo.getUnmanagedMessage(messageId).also {
-                    // copy text from copy of message being cancelled
-                    view.setDraft(it?.getText(false) ?: "")
-                }
-            }
-            .observeOn(Schedulers.io())
-            .map { unmanagedMessage ->
-                // get attachments from copy of message and save locally to be attached to current
-                // message. it's done this way because the original message is being deleted and
-                // it's mms:// provider attachment uris will go away from
-                // it's understood that images re-attached this way could be lower quality than the
-                // originals because they may have been reduced to fit in the cancelled mms.
-                // in, hopefully, rare cases they could become ridiculously low res if sent and
-                // cancelled multiple times with other attachments that force them small.
-                // but what can you do.
-                unmanagedMessage.parts.filter { !(it.isSmil() || it.isText()) }
-                    .mapNotNull { unmanagedMessagePart ->
-                        try {
-                            // get best name of attachment uri
-                            // the name can come from another app's provider: keep it a plain file name
-                            val filename = AttachmentFileName.sanitize(unmanagedMessagePart.getBestFilename())
-
-                            val (cacheFileUri, e) = FileUtils.createAndWrite(
-                                context,
-                                FileUtils.Location.Cache,
-                                "$DELAY_CANCELLED_CACHED_ATTACHMENTS_FILE_PREFIX-" +
-                                                    "${UUID.randomUUID()}/${filename}",
-                                unmanagedMessagePart.type,
-                                unmanagedMessagePart.getUri().getResourceBytes(context)
-                            )
-                            if (e is Exception)
-                                throw e
-
-                            Attachment(context, cacheFileUri)
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }
-                    .let {
-                        listOfAttachments -> newState { copy(attachments = listOfAttachments) }
-                    }
-
-                unmanagedMessage.id
-            }
+            .filter { cancelling.add(it) }
             .autoDisposable(view.scope())
-            .subscribe { messageId ->
-                // cancel/delete the message
-                actionDelayedMessage.execute(
-                    ActionDelayedMessage.Params(messageId, ActionDelayedMessage.Action.Cancel)
-                )
-            }
+            .subscribe(::cancelDelayed)
 
         // send a delayed message now
         view.sendDelayedNowIntent
@@ -1055,7 +1037,9 @@ class ComposeViewModel @Inject constructor(
                     // TODO: Show dialog warning user about overwriting draft
                     if (pendingSharedText.isNotBlank()) {
                         view.setDraft(pendingSharedText)
-                    } else {
+                        pendingSharedText = ""  // once: later drafts hold the user's edits
+                    } else if (draft.isNotBlank() || composerText.isBlank()) {
+                        // a resync forgets drafts: an empty one never erases what is typed
                         view.setDraft(draft)
                     }
                 }
@@ -1318,14 +1302,15 @@ class ComposeViewModel @Inject constructor(
 
         view.cancelPreparingIntent
             .autoDisposable(view.scope())
-            .subscribe { send.cancel() }
+            .subscribe { cancelPreparing() }
 
         composerEvents
             .autoDisposable(view.scope())
             .subscribe { event ->
                 when (event) {
+                    is ComposerEvent.Draft -> view.setDraft(event.text)
                     is ComposerEvent.Sent -> {
-                        view.setDraft("")
+                        view.setDraft(event.draft)
                         view.focusMessage()
                         if (event.scheduled) context.makeToast(R.string.compose_scheduled_toast)
                     }
@@ -1341,8 +1326,11 @@ class ComposeViewModel @Inject constructor(
                 .withLatestFrom(state) { _, state ->
                     when {
                         state.selectedMessages > 0 -> view.clearSelection()
-                        send.cancel() -> Unit
-                        else -> newState { copy(hasError = true) }
+                        cancelPreparing() -> Unit
+                        else -> {
+                            closing = true
+                            newState { copy(hasError = true) }
+                        }
                     }
                 }
                 .autoDisposable(view.scope())
@@ -1385,7 +1373,7 @@ class ComposeViewModel @Inject constructor(
         conversation: Conversation,
         chips: List<Recipient>
     ) {
-        if (send.locked) return
+        if (send.locked || keyboardCopies > 0) return
 
         if (!permissionManager.isDefaultSms()) {
             view.requestDefaultSms()
@@ -1466,27 +1454,104 @@ class ComposeViewModel @Inject constructor(
     }
 
     private fun onSent(conversationId: Long, sent: List<Attachment>, scheduled: Boolean) {
-        pendingSharedText = ""
+        val (heldText, heldAttachments) = held.take()
         sent.forEach { it.removeCacheFile() }
-        newState { copy(editingMode = false, attachments = attachments - sent, scheduled = 0) }
+        newState { copy(editingMode = false, attachments = attachments - sent + heldAttachments, scheduled = 0) }
         // a draft may have been saved while the media was being prepared
-        Schedulers.io().scheduleDirect { conversationRepo.saveDraft(conversationId, "") }
-        composerEvents.onNext(ComposerEvent.Sent(scheduled))
+        saveDraft(conversationId, heldText)
+        composerEvents.onNext(ComposerEvent.Sent(scheduled, heldText))
     }
 
     private fun onSendProblem(conversationId: Long, body: String, problem: MediaProblem) {
-        if (!cleared) {
+        val (heldText, heldAttachments) = held.take()
+        newState { copy(attachments = attachments + heldAttachments) }
+        val draft = HeldContent.join(body, heldText)
+        if (!cleared && !closing) {
+            // the dialog waits there if the screen is only in the background
+            if (heldText.isNotBlank()) composerEvents.onNext(ComposerEvent.Draft(draft))
             composerEvents.onNext(ComposerEvent.Problem(problem))
-            return
         }
-        // the screen is gone: keep the text and say so
-        Schedulers.io().scheduleDirect {
-            if (body.isNotBlank()) conversationRepo.saveDraft(conversationId, body)
-            notificationManager.notifyReplyFailed(conversationId)
-        }
+        if (onScreen()) return
+        // nobody is looking: keep the text and say so
+        if (draft.isNotBlank()) saveDraft(conversationId, draft)
+        Schedulers.single().scheduleDirect { notificationManager.notifyReplyFailed(conversationId) }
     }
 
+    private fun onScreen(): Boolean = !cleared && !closing && visible && composer?.isClosing() == false
+
+    /** One thread, so a later draft never loses to an earlier one. */
+    private fun saveDraft(conversationId: Long, draft: String) {
+        Schedulers.single().scheduleDirect { conversationRepo.saveDraft(conversationId, draft) }
+    }
+
+    private fun cancelPreparing(): Boolean {
+        if (!send.cancel()) return false
+        val (text, attachments) = held.take()
+        conversation.take(1).subscribe { restore(it.id, text, attachments) }
+        return true
+    }
+
+    /** Adds to the composer, now or once the running send has ended. */
+    private fun restore(conversationId: Long, text: String, added: List<Attachment>) {
+        if (send.locked) {
+            held.add(text, added)
+            return
+        }
+        if (added.isNotEmpty()) newState { copy(attachments = attachments + added, attaching = false) }
+        val draft = HeldContent.join(composerText, text)
+        if (text.isNotBlank()) composerEvents.onNext(ComposerEvent.Draft(draft))
+        if (!onScreen() && text.isNotBlank()) saveDraft(conversationId, draft)
+    }
+
+    private fun cancelDelayed(messageId: Long) {
+        // stop the send first; nothing below may delay that
+        messageRepo.cancelDelayedSmsAlarm(messageId)
+        val message = messageRepo.getUnmanagedMessage(messageId) ?: return
+        val conversationId = message.threadId
+        val text = message.getText(false)
+
+        // not disposed with the screen: with the alarm gone, the message has to end up in the composer
+        Single.fromCallable { copyAttachments(message) }
+            .subscribeOn(Schedulers.io())
+            .onErrorReturnItem(emptyList())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe { attachments ->
+                actionDelayedMessage.execute(
+                    ActionDelayedMessage.Params(messageId, ActionDelayedMessage.Action.Cancel)
+                )
+                restore(conversationId, text, attachments)
+            }
+    }
+
+    /**
+     * Local copies of a delayed message's attachments, because deleting the message removes its
+     * mms:// parts. They may be of lower quality than the originals, having been fitted into the MMS.
+     */
+    private fun copyAttachments(message: Message): List<Attachment> =
+        message.parts.filter { !(it.isSmil() || it.isText()) }
+            .mapNotNull { part ->
+                try {
+                    // the name can come from another app's provider: keep it a plain file name
+                    val filename = AttachmentFileName.sanitize(part.getBestFilename())
+
+                    val (cacheFileUri, e) = FileUtils.createAndWrite(
+                        context,
+                        FileUtils.Location.Cache,
+                        "$DELAY_CANCELLED_CACHED_ATTACHMENTS_FILE_PREFIX-${UUID.randomUUID()}/$filename",
+                        part.type,
+                        part.getUri().getResourceBytes(context)
+                    )
+                    if (e is Exception)
+                        throw e
+
+                    Attachment(context, cacheFileUri)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+
     private fun attachKeyboardContent(content: InputContentInfoCompat) {
+        setKeyboardCopies(keyboardCopies + 1)  // Send waits for the copy
         disposables += Single
             .fromCallable {
                 val uri = content.contentUri
@@ -1501,17 +1566,27 @@ class ComposeViewModel @Inject constructor(
             .doFinally { tryOrNull { content.releasePermission() } }
             .observeOn(AndroidSchedulers.mainThread())
             .subscribe(
-                { attachment -> newState { copy(attachments = attachments + attachment, attaching = false) } },
+                { attachment ->
+                    restore(0, "", listOf(attachment))  // no text, so no draft to save
+                    setKeyboardCopies(keyboardCopies - 1)
+                },
                 { error ->
+                    setKeyboardCopies(keyboardCopies - 1)
                     Timber.w("keyboard content not attached: ${error.javaClass.simpleName}") // log-ok: exception class name only
                     composerEvents.onNext(ComposerEvent.Problem(MediaProblem.Unreadable))
                 }
             )
     }
 
+    private fun setKeyboardCopies(count: Int) {
+        keyboardCopies = count
+        newState { copy(copyingKeyboard = count > 0) }
+    }
+
     override fun onCleared() {
         cleared = true
-        send.cancel()
+        cancelPreparing()
+        composer = null
         super.onCleared()
     }
 

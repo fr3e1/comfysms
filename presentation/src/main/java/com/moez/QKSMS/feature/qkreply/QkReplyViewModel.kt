@@ -42,6 +42,7 @@ import io.reactivex.rxkotlin.plusAssign
 import io.reactivex.rxkotlin.withLatestFrom
 import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.BehaviorSubject
+import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import io.realm.RealmResults
 import java.util.concurrent.TimeUnit
@@ -76,6 +77,8 @@ class QkReplyViewModel @Inject constructor(
     private var sending = false
     private var cleared = false
     private var text = ""
+    // the send outlives the view it started from, so its result goes to whichever view is bound
+    private val sentDrafts: Subject<String> = PublishSubject.create()
 
     init {
         disposables += markRead
@@ -220,6 +223,10 @@ class QkReplyViewModel @Inject constructor(
                 .autoDisposable(view.scope())
                 .subscribe()
 
+        sentDrafts
+                .autoDisposable(view.scope())
+                .subscribe { rest -> view.setDraft(rest) }
+
         // Send a message when the send button is clicked; the text stays until it is stored
         view.sendIntent
                 .withLatestFrom(state, conversation) { _, state, conversation ->
@@ -231,7 +238,7 @@ class QkReplyViewModel @Inject constructor(
                             state.subscription?.subscriptionId ?: -1, 0,
                             conversation.recipients.map { it.address }, body, conversation.sendAsGroup
                         ),
-                        { onSent(view, body) },
+                        { onSent(body) },
                         {
                             setSending(false)
                             context.makeToast(R.string.comfy_media_not_created_title)
@@ -247,13 +254,13 @@ class QkReplyViewModel @Inject constructor(
         newState { copy(canSend = text.isNotBlank() && !value) }
     }
 
-    private fun onSent(view: QkReplyView, body: String) {
+    private fun onSent(body: String) {
         // keep whatever was typed after Send was pressed
         val rest = text.removePrefix(body)
         setSending(false)
         Schedulers.io().scheduleDirect { conversationRepo.saveDraft(threadId, rest) }
         if (cleared) return
-        view.setDraft(rest)
+        sentDrafts.onNext(rest)
         markRead.execute(listOf(threadId)) { newState { copy(hasError = true) } }
     }
 
