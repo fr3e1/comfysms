@@ -48,7 +48,6 @@ import dev.octoshrimpy.quik.common.bubble.BubbleDrawableFactory
 import dev.octoshrimpy.quik.common.bubble.BubbleShapeSpec
 import dev.octoshrimpy.quik.common.motion.Motion
 import dev.octoshrimpy.quik.common.motion.MotionPolicy
-import dev.octoshrimpy.quik.common.motion.animateAppear
 import dev.octoshrimpy.quik.common.motion.morphIn
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
@@ -205,7 +204,7 @@ class MessagesAdapter @Inject constructor(
     private var firstDataIds: Set<Long>? = null
     private val animatedIds = HashSet<Long>()
     private var animationThreadId: Long? = null
-    private val appearingViews = java.util.WeakHashMap<View, Long>()
+    private val appearAnimator = RowAppearAnimator()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QkViewHolder {
         // Use the parent's context to inflate the layout, otherwise link clicks will crash the app
@@ -356,6 +355,9 @@ class MessagesAdapter @Inject constructor(
 
             // bind the cancelFrame (cancel button) and send now button
             val isCancellable = message.isSending() && message.date > System.currentTimeMillis()
+
+            // the two buttons sit on the body's row: without text (photo only) it must keep its height for them
+            binding.bodyBox.minimumHeight = if (isCancellable) 36.dpToPx(context) else 0
 
             if (isCancellable) {
                 binding.cancelFrame.visibility = View.VISIBLE
@@ -601,32 +603,27 @@ class MessagesAdapter @Inject constructor(
 
     /**
      * Animates a message that arrived after the first data set and sits at the end of the list, once.
-     * Every other bind (including recycled views) is put back to its resting state.
+     * The row's own View.animate() belongs to the ItemAnimator and is never touched here.
      */
     private fun bindAppearAnimation(view: View, message: Message, position: Int) {
         val isNew = firstDataIds?.contains(message.id) == false &&
                 position == itemCount - 1 &&
                 animatedIds.add(message.id)
 
-        when {
-            isNew -> {
-                appearingViews[view] = message.id
-                if (message.isMe())
-                    view.animateAppear(motionPolicy, Motion.SEND_TRANSLATE_DP, Motion.SEND_START_SCALE)
-                else
-                    view.animateAppear(motionPolicy, Motion.RECEIVE_TRANSLATE_DP)
-            }
-            // a rebind of the message whose appear animation is running must not cancel it
-            appearingViews[view] == message.id -> Unit
-            view.alpha != 1f || view.translationY != 0f || view.scaleX != 1f || view.scaleY != 1f -> {
-                appearingViews.remove(view)
-                view.animate().cancel()
-                view.alpha = 1f
-                view.translationY = 0f
-                view.scaleX = 1f
-                view.scaleY = 1f
-            }
+        if (!isNew || !motionPolicy.enabled()) {
+            appearAnimator.bind(view, message.id)
+            return
         }
+
+        val isMe = message.isMe()
+        appearAnimator.start(
+            view,
+            message.id,
+            translateYPx = (if (isMe) Motion.SEND_TRANSLATE_DP else Motion.RECEIVE_TRANSLATE_DP) *
+                    view.resources.displayMetrics.density,
+            startScale = if (isMe) Motion.SEND_START_SCALE else 1f,
+            durationMillis = motionPolicy.duration(Motion.DURATION_MEDIUM)
+        )
     }
 
     private fun showEmojiReactions(holder: QkViewHolder, reactionsContainer: View, reactionTextView: TextView, message: Message) {
