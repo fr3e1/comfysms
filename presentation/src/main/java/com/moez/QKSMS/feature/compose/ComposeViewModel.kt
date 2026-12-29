@@ -60,6 +60,7 @@ import dev.octoshrimpy.quik.manager.MmsDownloadManager
 import dev.octoshrimpy.quik.manager.NotificationManager
 import dev.octoshrimpy.quik.media.MediaPreparer
 import dev.octoshrimpy.quik.media.MediaPrepareRequest
+import dev.octoshrimpy.quik.media.MediaException
 import dev.octoshrimpy.quik.media.MediaProblem
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.extensions.isImage
@@ -1573,7 +1574,7 @@ class ComposeViewModel @Inject constructor(
                 { error ->
                     setKeyboardCopies(keyboardCopies - 1)
                     Timber.w("keyboard content not attached: ${error.javaClass.simpleName}") // log-ok: exception class name only
-                    composerEvents.onNext(ComposerEvent.Problem(MediaProblem.Unreadable))
+                    composerEvents.onNext(ComposerEvent.Problem((error as? MediaException)?.problem ?: MediaProblem.Unreadable))
                 }
             )
     }

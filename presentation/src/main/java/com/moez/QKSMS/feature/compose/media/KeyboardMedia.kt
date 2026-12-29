@@ -18,7 +18,6 @@
  */
 package dev.octoshrimpy.quik.feature.compose.media
 
-import dev.octoshrimpy.quik.media.MmsLimits
 import dev.octoshrimpy.quik.util.FileNames
 import dev.octoshrimpy.quik.util.FileUtils
 import java.io.File
@@ -30,15 +29,18 @@ object KeyboardMedia {
 
     private const val DIR = "keyboard-media"
 
+    /** The copy is shrunk to the carrier limit later, so this only stops a runaway source. */
+    private const val MAX_SOURCE_BYTES = 50L * 1024 * 1024
+
     /**
      * Throws [dev.octoshrimpy.quik.media.MediaException] when the content can't be read or written, is empty or is
-     * larger than an MMS can carry; nothing is left behind then.
+     * larger than [maxBytes]; nothing is left behind then.
      */
     fun copy(
         cacheDir: File,
         name: String?,
         extension: String?,
-        maxBytes: Long = MmsLimits.HARD_CAP_BYTES.toLong(),
+        maxBytes: Long = MAX_SOURCE_BYTES,
         open: () -> InputStream?
     ): File {
         val directory = File(cacheDir, "$DIR/${UUID.randomUUID()}")
