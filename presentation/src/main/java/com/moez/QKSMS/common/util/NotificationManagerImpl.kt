@@ -43,6 +43,7 @@ import dev.octoshrimpy.quik.common.util.extensions.toPerson
 import dev.octoshrimpy.quik.extensions.isImage
 import dev.octoshrimpy.quik.feature.compose.ComposeActivity
 import dev.octoshrimpy.quik.feature.qkreply.QkReplyActivity
+import dev.octoshrimpy.quik.feature.scheduled.ScheduledActivity
 import dev.octoshrimpy.quik.manager.PermissionManager
 import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.mapper.CursorToPartImpl
@@ -457,6 +458,43 @@ class NotificationManagerImpl @Inject constructor(
         LedPolicy.spec(prefs.ledColor(threadId).get())?.let { notification.setLights(it.argb, it.onMs, it.offMs) }
 
         notificationManager.notify(threadId.toInt() + 100000, notification.build())
+    }
+
+    override fun notifyScheduledFailed(scheduledId: Long) {
+        val contentPI = PendingIntent.getActivity(context, 0, Intent(context, ScheduledActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+        val notification = NotificationCompat.Builder(context, getChannelIdForNotification(0L))
+            .setContentTitle(context.getString(R.string.comfy_scheduled_failed_title))
+            .setContentText(context.getString(R.string.comfy_scheduled_failed_text))
+            .setColor(colors.theme().theme)
+            .setPriority(NotificationManagerCompat.IMPORTANCE_MAX)
+            .setSmallIcon(R.drawable.ic_notification_failed)
+            .setAutoCancel(true)
+            .setContentIntent(contentPI)
+
+        notificationManager.notify((scheduledId + 200000).toInt(), notification.build())
+    }
+
+    override fun notifyReplyFailed(threadId: Long) {
+        val contentIntent = Intent(context, ComposeActivity::class.java).putExtra("threadId", threadId)
+        val contentPI = TaskStackBuilder.create(context)
+            .addParentStack(ComposeActivity::class.java)
+            .addNextIntent(contentIntent)
+            .getPendingIntent(threadId.toInt(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+        val recipient = conversationRepo.getConversation(threadId)?.recipients?.firstOrNull()
+
+        val notification = NotificationCompat.Builder(context, getChannelIdForNotification(threadId))
+            .setContentTitle(context.getString(R.string.comfy_reply_failed_title))
+            .setContentText(context.getString(R.string.comfy_reply_failed_text))
+            .setColor(colors.theme(recipient).theme)
+            .setPriority(NotificationManagerCompat.IMPORTANCE_MAX)
+            .setSmallIcon(R.drawable.ic_notification_failed)
+            .setAutoCancel(true)
+            .setContentIntent(contentPI)
+
+        notificationManager.notify((threadId + 300000).toInt(), notification.build())
     }
 
     private fun getReplyAction(threadId: Long): NotificationCompat.Action {

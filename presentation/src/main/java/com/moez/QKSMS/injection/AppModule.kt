@@ -49,6 +49,7 @@ import dev.octoshrimpy.quik.manager.ChangelogManagerImpl
 import dev.octoshrimpy.quik.manager.ChatBackgroundCleaner
 import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.manager.KeyManagerImpl
+import dev.octoshrimpy.quik.manager.MmsDownloadManager
 import dev.octoshrimpy.quik.manager.NotificationManager
 import dev.octoshrimpy.quik.manager.PermissionManager
 import dev.octoshrimpy.quik.manager.PermissionManagerImpl
@@ -73,6 +74,9 @@ import dev.octoshrimpy.quik.mapper.CursorToPartImpl
 import dev.octoshrimpy.quik.mapper.CursorToRecipient
 import dev.octoshrimpy.quik.mapper.CursorToRecipientImpl
 import dev.octoshrimpy.quik.mapper.RatingManagerImpl
+import dev.octoshrimpy.quik.media.MediaPreparer
+import dev.octoshrimpy.quik.media.MediaPreparerImpl
+import dev.octoshrimpy.quik.mms.MmsDownloadManagerImpl
 import dev.octoshrimpy.quik.repository.BackupRepository
 import dev.octoshrimpy.quik.repository.BackupRepositoryImpl
 import dev.octoshrimpy.quik.repository.BlockingRepository
@@ -172,6 +176,12 @@ class AppModule(private var application: Application) {
 
     @Provides
     fun provideWidgetManager(manager: WidgetManagerImpl): WidgetManager = manager
+
+    @Provides
+    fun provideMediaPreparer(impl: MediaPreparerImpl): MediaPreparer = impl
+
+    @Provides
+    fun provideMmsDownloadManager(impl: MmsDownloadManagerImpl): MmsDownloadManager = impl
 
     // Mapper
 
