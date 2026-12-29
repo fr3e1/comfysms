@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import dev.octoshrimpy.quik.util.ScheduledFiles
 import android.content.Context
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
 import io.reactivex.Flowable
@@ -37,8 +38,9 @@ class DeleteScheduledMessages @Inject constructor(
                     // for each message id to delete
                     params.forEach { scheduledMessageId ->
                         // recursively delete scheduled message top level dir
-                        val topDir = File(context.filesDir, "scheduled-${scheduledMessageId}")
-                        topDir.exists() && topDir.deleteRecursively()
+                        ScheduledFiles.allNames(scheduledMessageId).forEach { name ->
+                            File(context.filesDir, name).deleteRecursively()
+                        }
                     }
                 } catch (e: Exception) {
                     Timber.e("Unable to delete scheduled messages.")

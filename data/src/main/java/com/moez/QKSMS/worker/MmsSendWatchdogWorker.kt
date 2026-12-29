@@ -18,6 +18,13 @@
  */
 package dev.octoshrimpy.quik.worker
 
+import timber.log.Timber
+import java.util.concurrent.TimeUnit
+import dev.octoshrimpy.quik.media.MmsSendError
+import androidx.work.WorkManager
+import androidx.work.OneTimeWorkRequest
+import androidx.work.ExistingWorkPolicy
+import androidx.work.Data
 import android.content.Context
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -29,8 +36,39 @@ import javax.inject.Inject
 class MmsSendWatchdogWorker(appContext: Context, workerParams: WorkerParameters)
     : Worker(appContext, workerParams) {
 
+    companion object {
+        const val TIMEOUT_MS = 15 * 60 * 1000L
+        private const val KEY_MESSAGE_ID = "messageId"
+
+        private fun workName(messageId: Long) = "mms-send-$messageId"
+
+        /** Fails the message if it is still sending after [delayMs]; replaces an earlier watchdog for it. */
+        fun schedule(context: Context, messageId: Long, delayMs: Long) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                workName(messageId),
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequest.Builder(MmsSendWatchdogWorker::class.java)
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .setInputData(Data.Builder().putLong(KEY_MESSAGE_ID, messageId).build())
+                    .build()
+            )
+        }
+
+        fun cancel(context: Context, messageId: Long) {
+            WorkManager.getInstance(context).cancelUniqueWork(workName(messageId))
+        }
+    }
+
     @Inject lateinit var markFailed: MarkFailed
     @Inject lateinit var messageRepo: MessageRepository
 
-    override fun doWork(): Result = Result.success()
+    override fun doWork(): Result {
+        val messageId = inputData.getLong(KEY_MESSAGE_ID, 0)
+        if (messageRepo.getUnmanagedMessage(messageId)?.isSending() == true) {
+            Timber.w("message id $messageId timed out")
+            // marks the message failed and notifies
+            markFailed.buildObservable(MarkFailed.Params(messageId, MmsSendError.CODE_TIMEOUT)).blockingSubscribe()
+        }
+        return Result.success()
+    }
 }

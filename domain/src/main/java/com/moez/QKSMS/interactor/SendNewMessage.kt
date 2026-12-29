@@ -18,14 +18,15 @@
  */
 package dev.octoshrimpy.quik.interactor
 
+import dev.octoshrimpy.quik.util.tryOrNull
+import dev.octoshrimpy.quik.media.MediaProblem
+import dev.octoshrimpy.quik.media.MediaException
 import dev.octoshrimpy.quik.manager.ShortcutManager
-import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Flowable
 import io.reactivex.android.schedulers.AndroidSchedulers
-import timber.log.Timber
 import javax.inject.Inject
 
 class SendNewMessage @Inject constructor(
@@ -42,15 +43,17 @@ class SendNewMessage @Inject constructor(
         val body: String,
         val sendAsGroup: Boolean,
         val attachments: Collection<Attachment> = listOf(),
-        val delay: Int = 0
+        val delay: Int = 0,
+        /** True when the caller still needs the attachment files after sending. */
+        val keepFiles: Boolean = false
     )
 
-    override fun buildObservable(params: Params): Flowable<*> = Flowable.just(Unit)
-        .mapNotNull {
+    override fun buildObservable(params: Params): Flowable<*> = Flowable
+        .fromCallable {
             // if addresses are provided, prefer them over the thread id because from a user
             // perspective it is more important that the intended recipients are messaged rather
             // than that messages go to a thread id
-            when {
+            val conversation = when {
                 params.addresses.isNotEmpty() ->
                     conversationRepo.getOrCreateConversation(params.addresses)
 
@@ -58,27 +61,36 @@ class SendNewMessage @Inject constructor(
                     conversationRepo.getOrCreateConversation(params.threadId)
 
                 else -> null
-            }
-            ?:let { Timber.e("unable to get or create a conversation record"); null }
-        }
-        .map { conversation ->
-            // send the message
-            messageRepo.sendNewMessages(params.subId, conversation.recipients.map { it.address },
-                params.body, params.attachments, params.sendAsGroup, params.delay)
-        }
-        .map { messages -> messages.map { it.threadId } }
-        .doOnNext { threadIds ->
-            conversationRepo.updateConversations(threadIds)
-            conversationRepo.markUnarchived(threadIds)
+            } ?: throw MediaException(MediaProblem.NotCreated)
 
-            AndroidSchedulers.mainThread().scheduleDirect {
-                threadIds.forEach { shortcutManager.getOrCreateShortcut(it) }
+            // send the message
+            val messages = messageRepo.sendNewMessages(params.subId, conversation.recipients.map { it.address },
+                params.body, params.attachments, params.sendAsGroup, params.delay)
+            if (messages.isEmpty()) throw MediaException(MediaProblem.NotCreated)
+
+            messages.map { it.threadId }
+        }
+        // the message is stored now: nothing below may turn into an error, or the caller would send it again
+        .doOnNext { threadIds ->
+            tryOrNull(true) {
+                conversationRepo.updateConversations(threadIds)
+                conversationRepo.markUnarchived(threadIds)
+            }
+
+            tryOrNull(true) {
+                AndroidSchedulers.mainThread().scheduleDirect {
+                    tryOrNull(true) { threadIds.forEach { shortcutManager.getOrCreateShortcut(it) } }
+                }
             }
 
             // delete attachment local files, if any, because they're saved to mms db by now
-            params.attachments.forEach { it.removeCacheFile() }
+            if (!params.keepFiles) tryOrNull(true) { params.attachments.forEach { it.removeCacheFile() } }
         }
         .observeOn(AndroidSchedulers.mainThread())
-        .flatMap { updateBadge.buildObservable(Unit) } // Update the widget
+        .flatMap { // Update the widget
+            Flowable.defer { updateBadge.buildObservable(Unit) }
+                .cast(Any::class.java)
+                .onErrorResumeNext(Flowable.empty())
+        }
 
 }
