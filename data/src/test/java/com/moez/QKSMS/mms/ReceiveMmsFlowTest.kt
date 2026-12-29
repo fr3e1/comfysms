@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.mms
 
+import dev.octoshrimpy.quik.media.MmsDownloadPolicy
 import dev.octoshrimpy.quik.media.MmsDownloadPolicy.Outcome
 import dev.octoshrimpy.quik.mms.ReceiveMmsFlow.Status
 import java.io.IOException
@@ -34,8 +35,13 @@ class ReceiveMmsFlowTest {
         var acknowledgeFails = false
 
         override fun read() = retrieved()
-        override fun parseFailed() {
-            log += "parseFailed"
+        var full = false
+        override fun badBody() {
+            log += "badBody"
+        }
+        override fun isStorageFull() = full
+        override fun waitForSpace() {
+            log += "wait"
         }
         override fun store() = stored().also { log += "store" }
         override fun sync(id: Long) = synced().also { log += "sync" }
@@ -85,14 +91,14 @@ class ReceiveMmsFlowTest {
             fake.log.clear()
             fake.retrieved = { throw thrown }
             assertEquals(Status.DONE, run())
-            assertEquals(listOf("parseFailed", "failed TRANSIENT", "delete"), fake.log)
+            assertEquals(listOf("badBody", "failed TRANSIENT", "delete"), fake.log)
         }
     }
 
     @Test fun errorWhileStoringStillEndsInCleanup() {
         fake.stored = { throw OutOfMemoryError() }
         assertEquals(Status.DONE, run(previousRuns = 2))
-        assertEquals(listOf("failed TRANSIENT", "delete"), fake.log)
+        assertEquals(listOf("badBody", "failed TRANSIENT", "delete"), fake.log)
     }
 
     @Test fun errorRetrieveConfIsNotStored() {
@@ -117,7 +123,20 @@ class ReceiveMmsFlowTest {
         assertEquals(Status.RETRY, run(previousRuns = 0))
         assertEquals(Status.RETRY, run(previousRuns = 1))
         assertEquals(Status.DONE, run(previousRuns = 2))
-        assertEquals(listOf("store", "store", "store", "failed TRANSIENT", "delete"), fake.log)
+        assertEquals(listOf("store", "store", "store", "badBody", "failed TRANSIENT", "delete"), fake.log)
+    }
+
+    @Test fun fullStorageKeepsTheFileWithoutBurningDownloadRetries() {
+        fake.stored = { null }
+        fake.full = true
+        for (runs in 0 until MmsDownloadPolicy.MAX_ATTEMPTS - 1) {
+            fake.log.clear()
+            assertEquals(Status.RETRY, run(previousRuns = runs))
+            assertEquals(listOf("store", "wait"), fake.log)
+        }
+        fake.log.clear()
+        assertEquals(Status.DONE, run(previousRuns = MmsDownloadPolicy.MAX_ATTEMPTS - 1))
+        assertEquals(listOf("store", "failed TRANSIENT", "delete"), fake.log)
     }
 
     @Test fun syncFailureRetriesWithoutAcknowledging() {

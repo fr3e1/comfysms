@@ -39,6 +39,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Parcelable
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
@@ -59,6 +60,7 @@ import dev.octoshrimpy.quik.worker.ReceiveMmsWorker.Companion.INPUT_DATA_SUBSCRI
 import timber.log.Timber
 import java.io.File
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 class MmsReceivedReceiver : BroadcastReceiver() {
     companion object {
@@ -89,6 +91,8 @@ class MmsReceivedReceiver : BroadcastReceiver() {
                     INPUT_DATA_ATTEMPT to intent.getIntExtra(EXTRA_ATTEMPT, 1)
                 )
             )
+            // grows to hours, for a message that waits for free space
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
 

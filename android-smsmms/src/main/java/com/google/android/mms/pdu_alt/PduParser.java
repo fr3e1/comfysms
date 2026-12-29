@@ -58,6 +58,9 @@ public class PduParser {
     /** How deep multipart.alternative parts may nest; real messages use one level. */
     private static final int MAX_MULTIPART_DEPTH = 8;
 
+    /** Far above any real message; each part costs a provider insert. */
+    private static final int MAX_PARTS = 500;
+
     /**
      * The pdu data.
      */
@@ -872,6 +875,9 @@ public class PduParser {
 
         int count = parseUnsignedInt(pduDataStream); // get the number of parts
         PduBody body = new PduBody();
+        if (count > MAX_PARTS) {
+            return null;
+        }
 
         for (int i = 0 ; i < count ; i++) {
             int headerLength = parseUnsignedInt(pduDataStream);

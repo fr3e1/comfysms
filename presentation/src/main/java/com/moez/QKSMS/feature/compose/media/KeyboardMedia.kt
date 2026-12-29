@@ -18,9 +18,10 @@
  */
 package dev.octoshrimpy.quik.feature.compose.media
 
+import dev.octoshrimpy.quik.media.MmsLimits
 import dev.octoshrimpy.quik.util.FileNames
+import dev.octoshrimpy.quik.util.FileUtils
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
 
@@ -29,8 +30,17 @@ object KeyboardMedia {
 
     private const val DIR = "keyboard-media"
 
-    /** Throws when the content can't be read or is empty; nothing is left behind then. */
-    fun copy(cacheDir: File, name: String?, extension: String?, open: () -> InputStream?): File {
+    /**
+     * Throws [dev.octoshrimpy.quik.media.MediaException] when the content can't be read or written, is empty or is
+     * larger than an MMS can carry; nothing is left behind then.
+     */
+    fun copy(
+        cacheDir: File,
+        name: String?,
+        extension: String?,
+        maxBytes: Long = MmsLimits.HARD_CAP_BYTES.toLong(),
+        open: () -> InputStream?
+    ): File {
         val directory = File(cacheDir, "$DIR/${UUID.randomUUID()}")
         var complete = false
         try {
@@ -39,11 +49,7 @@ object KeyboardMedia {
                 directory,
                 if ('.' in safeName || extension == null) safeName else "$safeName.$extension"
             )
-            if (!directory.mkdirs()) throw IOException("no directory")
-            val bytes = (open() ?: throw IOException("no stream")).use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (bytes == 0L) throw IOException("empty content")
+            FileUtils.copyChecked(open, file, maxBytes)
             complete = true
             return file
         } finally {

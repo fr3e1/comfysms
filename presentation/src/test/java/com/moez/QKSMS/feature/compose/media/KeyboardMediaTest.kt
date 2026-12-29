@@ -18,6 +18,8 @@
  */
 package dev.octoshrimpy.quik.feature.compose.media
 
+import dev.octoshrimpy.quik.media.MediaException
+import dev.octoshrimpy.quik.media.MediaProblem
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,13 +50,21 @@ class KeyboardMediaTest {
         )
         sources.forEach { source ->
             try {
-                KeyboardMedia.copy(folder.root, "a.png", null, source)
+                KeyboardMedia.copy(folder.root, "a.png", null, open = source)
                 fail()
-            } catch (e: IOException) {
-                // expected
-            } catch (e: SecurityException) {
-                // expected
+            } catch (e: MediaException) {
+                assertEquals(MediaProblem.Unreadable, e.problem)
             }
+        }
+        assertTrue(folder.root.resolve("keyboard-media").list().isNullOrEmpty())
+    }
+
+    @Test fun contentOverTheLimitIsRefusedAndRemoved() {
+        try {
+            KeyboardMedia.copy(folder.root, "a.gif", null, maxBytes = 2048L) { ByteArray(2049).inputStream() }
+            fail()
+        } catch (e: MediaException) {
+            assertEquals(MediaProblem.TooLarge(2), e.problem)
         }
         assertTrue(folder.root.resolve("keyboard-media").list().isNullOrEmpty())
     }

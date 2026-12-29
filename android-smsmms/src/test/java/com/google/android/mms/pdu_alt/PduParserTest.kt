@@ -101,6 +101,13 @@ class PduParserTest {
         assertNull(parse(nested(5000)))
     }
 
+    @Test fun partCountIsLimited() {
+        val part = hex("010083")
+        fun message(count: Int) = prefix + uintvar(count) + ByteArray(count * part.size) { part[it % part.size] }
+        assertEquals(500, parts(message(500)).size)
+        assertNull(parse(message(501)))
+    }
+
     @Test fun truncatedPdusNeverThrow() {
         for (pdu in listOf(image, video, nested(3))) {
             for (length in 0 until pdu.size) parse(pdu.copyOf(length))
