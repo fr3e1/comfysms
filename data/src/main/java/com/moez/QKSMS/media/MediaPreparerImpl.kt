@@ -71,19 +71,21 @@ class MediaPreparerImpl @Inject constructor(
 
         override fun remux(
             source: SourceMedia,
+            info: VideoInfo,
             output: File,
             isCancelled: () -> Boolean,
             onPercent: (Int) -> Unit
-        ) = videos.remux(source.uri(), output, isCancelled, onPercent)
+        ) = videos.remux(source.uri(), info, output, isCancelled, onPercent)
 
         override fun transcode(
             source: SourceMedia,
             info: VideoInfo,
             plan: VideoPlanner.Plan,
             output: File,
+            toneMapping: ToneMapping,
             isCancelled: () -> Boolean,
             onPercent: (Int) -> Unit
-        ) = videos.transcode(source.uri(), info, plan, output, isCancelled, onPercent)
+        ) = videos.transcode(source.uri(), info, plan, output, toneMapping, isCancelled, onPercent)
     }
 
     override fun prepare(request: MediaPrepareRequest): Observable<MediaPrepareEvent> =

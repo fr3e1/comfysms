@@ -34,6 +34,11 @@ class GifEncodingGuardTest {
         assertTrue(source("GifEncoder.kt").contains("encoder.setRepeat(decoder.netscapeLoopCount)"))
     }
 
+    @Test fun frameDelayIsSetBeforeItsFrame() {
+        val encoder = source("GifEncoder.kt")
+        assertTrue(encoder.indexOf("encoder.setDelay(") in 0 until encoder.indexOf("encoder.addFrame("))
+    }
+
     @Test fun frameLoopStopsAndTargetIsReleased() {
         assertTrue(source("GifEncoder.kt").contains("if (shouldStop()) return false"))
         assertTrue(source("ImageUtils.kt").contains("glide.clear(target)"))

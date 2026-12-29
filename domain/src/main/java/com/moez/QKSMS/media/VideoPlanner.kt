@@ -82,4 +82,49 @@ object VideoPlanner {
         val v = targetBytes.coerceIn(0L, Long.MAX_VALUE / 7360) * 7360 / minBps / 1000
         return if (v > Int.MAX_VALUE) Int.MAX_VALUE else v.toInt()
     }
+
+    /** Short side, bitrate from which it is chosen, frame rate. */
+    private val TIERS = listOf(
+        Triple(720, 1_500_000, 30), Triple(480, 700_000, 30), Triple(360, 300_000, 30),
+        Triple(240, 150_000, 15), Triple(144, MIN_VIDEO_BPS, 15)
+    )
+
+    /**
+     * The next attempt after [previous] produced [actualBytes] for a budget of [budgetBytes]: the video bitrate is
+     * scaled by the measured miss (with a 5 % margin) and the resolution kept, unless the bitrate falls below half of
+     * what that resolution is chosen at, or the encoder is [stuck] and ignores the bitrate. Null when nothing would
+     * change.
+     */
+    fun retry(
+        previous: Plan,
+        actualBytes: Long,
+        budgetBytes: Long,
+        durationMs: Long,
+        stuck: Boolean = false
+    ): Plan? {
+        val audioBytes = previous.audioBitrate * Math.max(1000L, durationMs) / 8000
+        val wanted = Math.max(0L, budgetBytes * 95 / 100 - audioBytes)
+        val produced = Math.max(1L, actualBytes - audioBytes)
+        val video = (previous.videoBitrate.toDouble() * wanted / produced)
+            .coerceIn(MIN_VIDEO_BPS.toDouble(), MAX_VIDEO_BPS.toDouble()).toInt()
+
+        fun lower(side: Int) = TIERS.firstOrNull { it.first < side }
+        var side = previous.shortSide
+        var frameRate = previous.maxFrameRate
+        fun moveTo(tier: Triple<Int, Int, Int>) {
+            side = tier.first
+            frameRate = Math.min(frameRate, tier.third)
+        }
+        if (stuck) {
+            lower(side)?.let(::moveTo)
+        } else {
+            while (true) {
+                val chosenAt = TIERS.lastOrNull { it.first >= side }?.second ?: TIERS.first().second
+                val next = lower(side)
+                if (next == null || video >= chosenAt / 2) break
+                moveTo(next)
+            }
+        }
+        return Plan(video, previous.audioBitrate, side, frameRate).takeIf { it != previous }
+    }
 }

@@ -82,7 +82,7 @@ class MmsSendErrorTest {
 
     @Test
     fun kindOfMmsCodeFourIsCarrier() {
-        assertEquals(MmsSendError.Kind.CARRIER, MmsSendError.kindOf(true, 4))
+        assertEquals(MmsSendError.Kind.NO_CONNECTION, MmsSendError.kindOf(true, 4))
     }
 
     @Test

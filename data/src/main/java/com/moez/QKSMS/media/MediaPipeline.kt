@@ -44,7 +44,10 @@ internal data class VideoInfo(
     val frameRate: Float,
     val videoMime: String,
     val audioMimes: List<String>,
-    val hasLocation: Boolean = false
+    val hasLocation: Boolean = false,
+    val isHdr: Boolean = false,
+    /** A repaired copy to read instead of the source; the pipeline deletes it. */
+    val repaired: File? = null
 ) {
     val hasAudio: Boolean get() = audioMimes.isNotEmpty()
 }
@@ -66,16 +69,26 @@ internal interface MediaCodecs {
     /** Gives up with an exception once [shouldStop] is true. */
     fun scaleGif(source: SourceMedia, maxEdge: Int, shouldStop: () -> Boolean): ByteArray
     /** Repackages the streams without re-encoding and without any metadata. */
-    fun remux(source: SourceMedia, output: File, isCancelled: () -> Boolean, onPercent: (Int) -> Unit)
+    fun remux(
+        source: SourceMedia,
+        info: VideoInfo,
+        output: File,
+        isCancelled: () -> Boolean,
+        onPercent: (Int) -> Unit
+    )
     fun transcode(
         source: SourceMedia,
         info: VideoInfo,
         plan: VideoPlanner.Plan,
         output: File,
+        toneMapping: ToneMapping,
         isCancelled: () -> Boolean,
         onPercent: (Int) -> Unit
     )
 }
+
+/** How HDR video becomes SDR, in the order tried. SDR input is unaffected. */
+internal enum class ToneMapping { OPEN_GL, DECODER, NONE }
 
 internal data class PreparedFile(val file: File, val mimeType: String, val fileName: String, val sizeBytes: Long)
 
@@ -108,6 +121,14 @@ internal class MediaPipeline(
         if (sources.isEmpty()) return PipelineResult(emptyList(), false, null)
 
         val items = sources.map(::inspect)
+        try {
+            return prepare(items, limitBytes, recipientCount, textBytes)
+        } finally {
+            items.forEach { it.video?.repaired?.delete() }
+        }
+    }
+
+    private fun prepare(items: List<Inspected>, limitBytes: Int, recipientCount: Int, textBytes: Int): PipelineResult {
         val usable = MmsLimits.usableBytes(limitBytes, recipientCount, items.size + 2, textBytes).toLong()
         passThrough(items, usable)?.let { return PipelineResult(it, false, null) }
 
@@ -127,13 +148,12 @@ internal class MediaPipeline(
                 if (!itemDir.mkdirs()) throw IOException("output directory not created")
                 val target = budgets[index]
                 val result = when (item.kind) {
-                    MediaBudget.Kind.IMAGE ->
-                        if (isAnimatedWebp(item) && item.size <= target && isCleanFile(item)) {
-                            unchanged(item, itemDir, usedNames, usable, limitKb)
-                        } else {
-                            image(item, target, limitKb, itemDir, usedNames)
-                                .also { if (isAnimatedWebp(item)) gifBecameStill = true }
-                        }
+                    MediaBudget.Kind.IMAGE -> {
+                        val animated = isAnimatedWebp(item)
+                        (if (animated) animatedWebp(item, target, itemDir, usedNames) else null)
+                            ?: image(item, target, limitKb, itemDir, usedNames)
+                                .also { if (animated) gifBecameStill = true }
+                    }
                     MediaBudget.Kind.GIF -> gif(item, target, limitKb, itemDir, usedNames)
                         ?: image(item, target, limitKb, itemDir, usedNames).also { gifBecameStill = true }
                     MediaBudget.Kind.VIDEO -> video(item, index, items.size, target, limitKb, itemDir, usedNames)
@@ -161,6 +181,7 @@ internal class MediaPipeline(
             var mimeType = MediaTypes.resolve(source.declaredType(), name, header)
             // voice memos are 3GPP or MP4 files too: without a picture track they are sound
             if (mimeType.startsWith("video/") && codecs.isAudioOnly(source)) mimeType = audioType(mimeType)
+            if (mimeType.startsWith("audio/")) mimeType = sniffedAudioType(header) ?: mimeType
             val size = source.reportedSize().takeIf { it > 0 }
                 ?: requireNotNull(source.open()).use { MediaFiles.countBytes(it, isCancelled, COUNT_LIMIT) }
             val kind = when {
@@ -180,6 +201,13 @@ internal class MediaPipeline(
         else -> "audio/mp4"
     }
 
+    /** Providers label AMR, raw or in 3GPP, as other audio: the content decides. */
+    private fun sniffedAudioType(header: ByteArray): String? = when (MediaTypes.sniff(header)) {
+        "audio/amr" -> "audio/amr"
+        "video/3gpp" -> "audio/3gpp"
+        else -> null
+    }
+
     /** The animation flag of an extended WebP header. */
     private fun isAnimatedWebp(item: Inspected): Boolean {
         if (item.mimeType != "image/webp") return false
@@ -187,6 +215,13 @@ internal class MediaPipeline(
         return header.size == WEBP_HEADER &&
             String(header, 12, 4, Charsets.US_ASCII) == "VP8X" &&
             header[WEBP_HEADER - 1].toInt() and WEBP_ANIMATION != 0
+    }
+
+    /** The animation without its metadata; null when it doesn't fit or can't be parsed. */
+    private fun animatedWebp(item: Inspected, target: Long, directory: File, usedNames: Set<String>): PreparedFile? {
+        if (item.size > target) return null
+        val cleaned = readBytes(item, target)?.let(ImageMetadata::cleanWebp) ?: return null
+        return write(cleaned, "image/webp", item, directory, usedNames)
     }
 
     private fun passThrough(items: List<Inspected>, usable: Long): List<PreparedFile>? {
@@ -200,7 +235,7 @@ internal class MediaPipeline(
     /** Scheduled rows may hold untouched originals: only what is known to be free of location passes as it is. */
     private fun carriesNoMetadata(item: Inspected, file: File): Boolean = when (item.kind) {
         MediaBudget.Kind.IMAGE, MediaBudget.Kind.GIF -> readable { isClean(item.mimeType, file.readBytes()) }
-        MediaBudget.Kind.VIDEO -> readable { codecs.probeVideo(item.source) }?.hasLocation == false
+        MediaBudget.Kind.VIDEO -> probe(item)?.hasLocation == false
         MediaBudget.Kind.FIXED -> true
     }
 
@@ -211,17 +246,15 @@ internal class MediaPipeline(
         else -> false
     }
 
-    private fun isCleanFile(item: Inspected): Boolean {
-        val bytes = readBytes(item, item.size) ?: return false
-        return isClean(item.mimeType, bytes)
-    }
-
     /** The whole source, or null when it holds more than [maxBytes]. */
     private fun readBytes(item: Inspected, maxBytes: Long): ByteArray? = readable {
         val output = ByteArrayOutputStream()
         requireNotNull(item.source.open()).use { MediaFiles.transfer(it, output, isCancelled, maxBytes) }
         output.toByteArray().takeIf { it.size <= maxBytes }
     }
+
+    private fun probe(item: Inspected): VideoInfo? =
+        item.video ?: readable { codecs.probeVideo(item.source) }.also { item.video = it }
 
     private fun measure(item: Inspected) {
         checkCancelled()
@@ -230,8 +263,7 @@ internal class MediaPipeline(
             MediaBudget.Kind.IMAGE -> ImageFit.MIN_IMAGE_BYTES
             MediaBudget.Kind.GIF -> minOf(ImageFit.MIN_GIF_BYTES, item.size)
             MediaBudget.Kind.VIDEO -> {
-                val info = readable { codecs.probeVideo(item.source) } ?: fail(MediaProblem.Unreadable)
-                item.video = info
+                val info = probe(item) ?: fail(MediaProblem.Unreadable)
                 val smallest = VideoPlanner.minBytes(info.durationMs, info.hasAudio)
                 if (isCompatible(item, info)) minOf(smallest, item.size) else smallest
             }
@@ -400,7 +432,7 @@ internal class MediaPipeline(
         val report = { percent: Int -> onProgress(MediaPrepareEvent.Progress(index, count, true, percent)) }
         if (compatible && info.hasLocation && item.size <= budget) {
             try {
-                codecs.remux(item.source, file, isCancelled, report)
+                codecs.remux(item.source, info, file, isCancelled, report)
                 if (file.length() in 1..budget) return PreparedFile(file, "video/mp4", name, file.length())
             } catch (e: MediaException) {
                 // never send the original: encoding anew also drops the location
@@ -416,19 +448,50 @@ internal class MediaPipeline(
             info.frameRate,
             info.hasAudio
         )
-        var target = budget
-        repeat(VIDEO_RUNS) { run ->
+        var plan = VideoPlanner.plan(source, budget) ?: fail(tooLong(budget, info, limitKb))
+        val attempt = File(directory, "attempt.tmp")
+        var best = 0L
+        var previous: VideoPlanner.Plan? = null
+        var previousSize = 0L
+        var steppedUp = false
+        var toneMapping = ToneMapping.OPEN_GL
+        var run = 1
+        while (run <= VIDEO_RUNS) {
             checkCancelled()
-            val plan = VideoPlanner.plan(source, target)
-                ?: fail(if (run == 0) tooLong(budget, info, limitKb) else MediaProblem.VideoFailed)
-            file.delete()
-            codecs.transcode(item.source, info, plan, file, isCancelled, report)
-            val size = file.length()
-            if (size <= 0) fail(MediaProblem.VideoFailed)
-            if (size <= budget) return PreparedFile(file, "video/mp4", name, size)
-            target = VideoPlanner.nextTarget(target, size, budget)
+            attempt.delete()
+            try {
+                codecs.transcode(item.source, info, plan, attempt, toneMapping, isCancelled, report)
+            } catch (e: MediaException) {
+                if (e.problem != MediaProblem.VideoFailed) throw e
+                if (info.isHdr && toneMapping != ToneMapping.NONE) {
+                    toneMapping = ToneMapping.values()[toneMapping.ordinal + 1]
+                    continue
+                }
+                // a failed improvement doesn't spoil a result that already fits
+                if (best > 0) break
+                throw e
+            }
+            val size = attempt.length()
+            if (size <= 0 && best == 0L) fail(MediaProblem.VideoFailed)
+            if (size in (best + 1)..budget) {
+                file.delete()
+                if (!attempt.renameTo(file)) throw IOException("attempt not kept")
+                best = size
+            }
+            if (best >= budget * 7 / 10 || steppedUp) break
+            steppedUp = size <= budget
+            // the bitrate went down and the size hardly did: the encoder is at its floor for this resolution
+            val stuck = previous != null && size > budget && previous.shortSide == plan.shortSide &&
+                plan.videoBitrate < previous.videoBitrate && size > previousSize * 9 / 10
+            val lastChance = best == 0L && run == VIDEO_RUNS - 1
+            previous = plan
+            previousSize = size
+            plan = VideoPlanner.retry(plan, size, budget, info.durationMs, stuck || lastChance) ?: break
+            run++
         }
-        fail(MediaProblem.VideoFailed)
+        attempt.delete()
+        if (best == 0L) fail(MediaProblem.VideoFailed)
+        return PreparedFile(file, "video/mp4", name, best)
     }
 
     /** Anything a source or decoder throws means the attachment can't be read. */
@@ -454,7 +517,7 @@ internal class MediaPipeline(
 
     private companion object {
         const val RETRY_EDGE = 1024
-        const val VIDEO_RUNS = 3
+        const val VIDEO_RUNS = 4
         const val MAX_ENCODES = 10
         const val REMUX_ROOM = 4096L
         const val COUNT_LIMIT = 1L shl 30
