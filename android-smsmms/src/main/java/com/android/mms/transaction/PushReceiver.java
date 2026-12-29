@@ -97,8 +97,18 @@ public class PushReceiver extends BroadcastReceiver {
 
         @Override
         protected Void doInBackground(Intent... intents) {
+            try {
+                handlePush(intents[0]);
+            } finally {
+                if (pendingResult != null) {
+                    pendingResult.finish();
+                }
+            }
+            return null;
+        }
+
+        private void handlePush(Intent intent) {
             Timber.v("receiving a new mms message");
-            Intent intent = intents[0];
 
             // Get raw PDU push-data from the message and parse it
             byte[] pushData = intent.getByteArrayExtra("data");
@@ -107,7 +117,7 @@ public class PushReceiver extends BroadcastReceiver {
 
             if (null == pdu) {
                 Timber.e("Invalid PUSH data");
-                return null;
+                return;
             }
 
             PduPersister p = PduPersister.getPduPersister(mContext);
@@ -200,7 +210,7 @@ public class PushReceiver extends BroadcastReceiver {
 
                             if (downloadedUrls.contains(location)) {
                                 Timber.v("already added this download, don't download again");
-                                return null;
+                                return;
                             } else {
                                 downloadedUrls.add(location);
                             }
@@ -266,15 +276,6 @@ public class PushReceiver extends BroadcastReceiver {
             if (LOCAL_LOGV) {
                 Timber.v("PUSH Intent processed.");
             }
-
-            return null;
-        }
-
-        @Override
-        public void onPostExecute(Void result) {
-            if (pendingResult != null) {
-                pendingResult.finish();
-            }
         }
     }
 
@@ -291,7 +292,7 @@ public class PushReceiver extends BroadcastReceiver {
             if ((!sharedPrefs.getBoolean("receive_with_stock", false) && Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT && sharedPrefs.getBoolean("override", true))
                     || Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
                 MmsConfig.init(context);
-                new ReceivePushTask(context, null).executeOnExecutor(PUSH_RECEIVER_EXECUTOR, intent);
+                new ReceivePushTask(context, goAsync()).executeOnExecutor(PUSH_RECEIVER_EXECUTOR, intent);
 
                 Log.v("mms_receiver", context.getPackageName() + " received and aborted");
             } else {
