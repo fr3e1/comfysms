@@ -99,6 +99,22 @@ internal class VideoTranscoder(private val context: Context) {
         }
     }
 
+    /** False also when the file can't be parsed: [probe] then decides. */
+    fun isAudioOnly(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            val mimes = (0 until extractor.trackCount)
+                .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty() }
+            mimes.any { it.startsWith("audio/") } && mimes.none { it.startsWith("video/") }
+        } catch (e: Exception) {
+            Timber.w("track listing failed: %s", e.javaClass.simpleName)
+            false
+        } finally {
+            extractor.release()
+        }
+    }
+
     /** 0 when unknown. The platform stores it as an int or a float depending on the container. */
     private fun frameRate(format: MediaFormat): Float {
         if (!format.containsKey(MediaFormat.KEY_FRAME_RATE)) return 0f

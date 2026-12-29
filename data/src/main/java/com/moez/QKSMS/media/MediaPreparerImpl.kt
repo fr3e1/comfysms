@@ -64,7 +64,10 @@ class MediaPreparerImpl @Inject constructor(
         override fun <T> withImage(source: SourceMedia, maxEdge: Int, block: (ImageEncoder) -> T): T =
             images.withImage(source.uri(), maxEdge, block)
 
-        override fun scaleGif(source: SourceMedia, maxEdge: Int) = gifs.scale(source.uri(), maxEdge)
+        override fun isAudioOnly(source: SourceMedia) = videos.isAudioOnly(source.uri())
+
+        override fun scaleGif(source: SourceMedia, maxEdge: Int, shouldStop: () -> Boolean) =
+            gifs.scale(source.uri(), maxEdge, shouldStop)
 
         override fun transcode(
             source: SourceMedia,

@@ -43,9 +43,9 @@ internal object MediaFiles {
             file.canonicalFile.parentFile != filesDir.canonicalFile
     }
 
-    /** The first [MediaTypes.SNIFF_BYTES] bytes, fewer if the source is shorter. */
-    fun readHeader(input: InputStream): ByteArray {
-        val header = ByteArray(MediaTypes.SNIFF_BYTES)
+    /** The first [length] bytes, fewer if the source is shorter. */
+    fun readHeader(input: InputStream, length: Int = MediaTypes.SNIFF_BYTES): ByteArray {
+        val header = ByteArray(length)
         var filled = 0
         while (filled < header.size) {
             val read = input.read(header, filled, header.size - filled)

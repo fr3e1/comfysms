@@ -23,6 +23,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,7 +70,11 @@ class MediaPipelineTest {
         val gifEdges = mutableListOf<Int>()
         val plans = mutableListOf<VideoPlanner.Plan>()
 
+        var audioOnly = false
+        var gifWork: (() -> Boolean) -> Unit = {}
+
         override fun probeVideo(source: SourceMedia) = info
+        override fun isAudioOnly(source: SourceMedia) = audioOnly
 
         override fun <T> withImage(source: SourceMedia, maxEdge: Int, block: (ImageEncoder) -> T): T {
             edges += maxEdge
@@ -81,8 +86,9 @@ class MediaPipelineTest {
             })
         }
 
-        override fun scaleGif(source: SourceMedia, maxEdge: Int): ByteArray {
+        override fun scaleGif(source: SourceMedia, maxEdge: Int, shouldStop: () -> Boolean): ByteArray {
             gifEdges += maxEdge
+            gifWork(shouldStop)
             return ByteArray(gifSize(maxEdge))
         }
 
@@ -103,10 +109,12 @@ class MediaPipelineTest {
     private val codecs = Codecs()
     private val progress = mutableListOf<MediaPrepareEvent.Progress>()
     private var cancelled = false
+    private var clock = 0L
     private val output by lazy { File(temp.root, "out") }
 
     private fun run(vararg sources: SourceMedia) =
-        MediaPipeline(codecs, { output }, { cancelled }, { progress += it }).run(sources.toList(), LIMIT, 1, 0)
+        MediaPipeline(codecs, { output }, { cancelled }, { progress += it }, { clock })
+            .run(sources.toList(), LIMIT, 1, 0)
 
     private fun problem(vararg sources: SourceMedia): MediaProblem {
         try {
@@ -229,10 +237,80 @@ class MediaPipelineTest {
         assertTrue(codecs.plans[1].videoBitrate < codecs.plans[0].videoBitrate)
     }
 
-    @Test fun videoStillOverAfterThreeRunsIsTooLong() {
+    @Test fun videoStillOverAfterThreeRunsFails() {
         codecs.videoSize = { 290_000 }
-        assertTrue(problem(Source(bytes(mp4, 2_000_000))) is MediaProblem.VideoTooLong)
+        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
         assertEquals(3, codecs.plans.size)
+    }
+
+    @Test fun encoderOvershootIsNotReportedAsTooLong() {
+        codecs.info = codecs.info?.copy(durationMs = 5_000)
+        codecs.videoSize = { 600_000 }
+        assertEquals(MediaProblem.VideoFailed, problem(Source(bytes(mp4, 2_000_000))))
+        assertTrue(codecs.plans.size < 3)
+    }
+
+    @Test fun audioOnlyContainersAreSentAsSound() {
+        codecs.audioOnly = true
+        codecs.info = null
+        val memo = "....ftyp3gp4".toByteArray()
+        val result = run(Source(bytes(memo, 5_000), name = "recorded-1.3ga"), Source(bytes(mp4, 5_000), name = "s.mp4"))
+        assertEquals(listOf("audio/3gpp", "audio/mp4"), result.items.map { it.mimeType })
+        assertEquals("recorded-1.3gp", result.items.first().fileName)
+        assertTrue(codecs.plans.isEmpty())
+    }
+
+    @Test fun decodeFailureWrappedByGlideRetriesSmaller() {
+        codecs.decode = { if (it > 1024) throw ExecutionException(RuntimeException(OutOfMemoryError())) }
+        run(Source(bytes(jpeg, 500_000)))
+        assertEquals(listOf(2048, 1024), codecs.edges)
+    }
+
+    @Test fun cancelStopsGifScaling() {
+        codecs.gifWork = { shouldStop ->
+            cancelled = true
+            assertTrue(shouldStop())
+            throw IOException("gif stopped")
+        }
+        try {
+            run(Source(bytes(gif, 900_000)))
+            fail()
+        } catch (e: CancellationException) {
+            assertEquals(listOf(480), codecs.gifEdges)
+            assertFalse(output.exists())
+        }
+    }
+
+    @Test fun slowGifScalingEndsInAStillPicture() {
+        codecs.gifWork = { shouldStop ->
+            assertFalse(shouldStop())
+            clock += 60_000
+            assertTrue(shouldStop())
+            throw IOException("gif stopped")
+        }
+        val result = run(Source(bytes(gif, 900_000)))
+        assertEquals(listOf(480), codecs.gifEdges)
+        assertTrue(result.gifBecameStill)
+    }
+
+    private fun webp(size: Int, flags: Int) =
+        bytes("RIFF....WEBPVP8X....".toByteArray() + flags.toByte(), size)
+
+    @Test fun animatedWebpThatFitsKeepsItsAnimation() {
+        val result = run(Source(webp(100_000, 0x02), name = "s.webp"))
+        assertEquals("image/webp", result.items.single().mimeType)
+        assertFalse(result.gifBecameStill)
+        assertTrue(codecs.edges.isEmpty())
+    }
+
+    @Test fun animatedWebpTooBigIsReportedAsStill() {
+        assertTrue(run(Source(webp(900_000, 0x02))).gifBecameStill)
+    }
+
+    @Test fun stillWebpIsReencoded() {
+        val result = run(Source(webp(100_000, 0x10)))
+        assertEquals("image/jpeg", result.items.single().mimeType)
+        assertFalse(result.gifBecameStill)
     }
 
     @Test fun videoTooLongAloneAndTooLargeWithOthers() {
